@@ -1,10 +1,22 @@
 """Currency service for currency conversion and management."""
 
+from bisect import bisect_right
 from datetime import date
 from decimal import Decimal
 from sqlmodel import select
 from backend.db.models import Currency, ExchangeRate
 from backend.services.base import BaseService
+
+
+def _latest_on_or_before(
+    series: tuple[list[date], list[Decimal]] | None, on_date: date
+) -> Decimal | None:
+    """Return the most recent rate in an ascending *series* on or before *on_date*."""
+    if not series:
+        return None
+    dates, values = series
+    index = bisect_right(dates, on_date) - 1
+    return values[index] if index >= 0 else None
 
 
 class CurrencyService(BaseService):
@@ -58,68 +70,75 @@ class CurrencyService(BaseService):
 
         return Decimal("1.0")
 
-    def get_exchange_rates(
+    def get_exchange_rates_for_dates(
         self,
         currency_ids: list[int],
-        rate_date: date,
-        raise_on_missing: bool = False,
-    ) -> dict[int, Decimal]:
-        """Batch fetch exchange rates for multiple currencies.
+        dates: list[date],
+    ) -> dict[date, dict[int, Decimal]]:
+        """Resolve as-of exchange rates for many dates with two queries.
 
-        Returns a dict mapping currency_id to rate (primary-currency terms).
-        Missing rates default to 1.0, unless *raise_on_missing* is True in
-        which case a ``ValueError`` is raised for the first missing currency.
+        latest direct rate on or before the date, inverse rate as fallback,
+        but loads each currency's history once instead of querying once per date. 
+        Currencies without any rate on or before a date are omitted for that date 
+        so callers can decide how to handle the gap.
+
+        Args:
+            currency_ids: Currency ids to resolve (primary currency is skipped).
+            dates: Dates that need rates.
+
+        Returns:
+            Mapping of date to {currency_id: rate}; empty when nothing to resolve.
         """
+        if not currency_ids or not dates:
+            return {}
+
         primary_currency = self.get_primary_currency()
-        result: dict[int, Decimal] = {}
-        missing_ids: list[int] = []
-
-        for cid in currency_ids:
-            if cid == primary_currency.id:
-                result[cid] = Decimal("1.0")
-            else:
-                missing_ids.append(cid)
-
+        missing_ids = [cid for cid in currency_ids if cid != primary_currency.id]
         if not missing_ids:
-            return result
+            return {}
 
-        # Direct rates
-        rates = self.session.exec(
+        latest_date = max(dates)
+
+        direct_rates = self.session.exec(
             select(ExchangeRate)
             .where(ExchangeRate.from_currency_id.in_(missing_ids))
             .where(ExchangeRate.to_currency_id == primary_currency.id)
-            .where(ExchangeRate.rate_date <= rate_date)
-            .order_by(ExchangeRate.from_currency_id, ExchangeRate.rate_date.desc())
+            .where(ExchangeRate.rate_date <= latest_date)
+            .order_by(ExchangeRate.from_currency_id, ExchangeRate.rate_date)
         ).all()
 
-        found: set[int] = set()
-        for rate in rates:
-            if rate.from_currency_id not in found:
-                result[rate.from_currency_id] = rate.rate
-                found.add(rate.from_currency_id)
+        inverse_rates = self.session.exec(
+            select(ExchangeRate)
+            .where(ExchangeRate.from_currency_id == primary_currency.id)
+            .where(ExchangeRate.to_currency_id.in_(missing_ids))
+            .where(ExchangeRate.rate_date <= latest_date)
+            .order_by(ExchangeRate.to_currency_id, ExchangeRate.rate_date)
+        ).all()
 
-        # Inverse rates for missing
-        still_missing = set(missing_ids) - found
-        if still_missing:
-            inverse_rates = self.session.exec(
-                select(ExchangeRate)
-                .where(ExchangeRate.from_currency_id == primary_currency.id)
-                .where(ExchangeRate.to_currency_id.in_(list(still_missing)))
-                .where(ExchangeRate.rate_date <= rate_date)
-                .order_by(ExchangeRate.to_currency_id, ExchangeRate.rate_date.desc())
-            ).all()
+        direct_series: dict[int, tuple[list[date], list[Decimal]]] = {}
+        for rate in direct_rates:
+            series = direct_series.setdefault(rate.from_currency_id, ([], []))
+            series[0].append(rate.rate_date)
+            series[1].append(rate.rate)
 
-            for rate in inverse_rates:
-                if rate.to_currency_id in still_missing and rate.rate != 0:
-                    result[rate.to_currency_id] = Decimal("1.0") / rate.rate
-                    still_missing.discard(rate.to_currency_id)
+        inverse_series: dict[int, tuple[list[date], list[Decimal]]] = {}
+        for rate in inverse_rates:
+            series = inverse_series.setdefault(rate.to_currency_id, ([], []))
+            series[0].append(rate.rate_date)
+            series[1].append(rate.rate)
 
-        for cid in still_missing:
-            if raise_on_missing:
-                raise ValueError(
-                    f"Exchange rate not found for currency {cid} on {rate_date}"
-                )
-            result[cid] = Decimal("1.0")
+        result: dict[date, dict[int, Decimal]] = {}
+        for rate_date in dates:
+            rates_for_date: dict[int, Decimal] = {}
+            for cid in missing_ids:
+                value = _latest_on_or_before(direct_series.get(cid), rate_date)
+                if value is None:
+                    inverse_value = _latest_on_or_before(inverse_series.get(cid), rate_date)
+                    if inverse_value is not None and inverse_value != 0:
+                        value = Decimal("1.0") / inverse_value
+                if value is not None:
+                    rates_for_date[cid] = value
+            result[rate_date] = rates_for_date
 
         return result
 

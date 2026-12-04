@@ -322,15 +322,14 @@ def get_performance_history(
 
         start = max(start, transactions[0].trade_date)
 
-        # Ensure positions are calculated for the entire range upfront
-        position_service = PositionService(session)
-        position_service.ensure_positions_calculated(portfolio_id, end)
-
+        # Positions for the whole range are ensured inside the TWR calculation,
+        # which also returns the daily portfolio value series.
         performance_data = []
         current_date = start
 
         twr_result = portfolio_service.twr(portfolio_id, start, end)
         nav_data = {d: nav for d, nav in zip(twr_result["dates"], twr_result["nav_history"])}
+        value_data = {d: v for d, v in zip(twr_result["dates"], twr_result["value_history"])}
 
         # Get benchmark data if benchmark_id is provided
         benchmark_data = {}
@@ -340,13 +339,10 @@ def get_performance_history(
             benchmark_data = {bp.price_date: float(bp.close) for bp in benchmark_prices}
 
         while current_date <= end:
-            portfolio_value = portfolio_service.calculate_portfolio_value(portfolio_id, current_date)
-            nav_value = nav_data.get(current_date, 1.0)
-
             data_point = {
                 "date": current_date.isoformat(),
-                "value": float(portfolio_value["total_value"]),
-                "nav": float(nav_value)
+                "value": float(value_data.get(current_date, 0.0)),
+                "nav": float(nav_data.get(current_date, 1.0))
             }
 
             # Add benchmark price if available for this date
@@ -393,10 +389,7 @@ def get_performance_metrics(
 
     portfolio_service = PortfolioService(session)
 
-    # Ensure positions are calculated for the entire range upfront
-    position_service = PositionService(session)
-    position_service.ensure_positions_calculated(portfolio_id, end)
-
+    # Positions for the whole range are ensured inside the TWR calculation.
     return portfolio_service.calculate_portfolio_statistics(portfolio_id, start, end, benchmark_id)
 
 

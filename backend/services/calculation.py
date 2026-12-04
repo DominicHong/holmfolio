@@ -32,7 +32,7 @@ class CalculationService(BaseService):
         portfolio_id: int,
         start_date: date,
         end_date: date,
-        portfolio_value_func
+        batch_value_func
     ) -> dict:
         """Calculate Time-Weighted Return (TWR) for portfolio.
 
@@ -40,12 +40,15 @@ class CalculationService(BaseService):
             portfolio_id: The portfolio ID
             start_date: Start date for calculation
             end_date: End date for calculation
-            portfolio_value_func: Function to get portfolio value for a date
+            batch_value_func: Function returning {date: total_value} for the whole
+                range in one go (e.g. PortfolioService.get_daily_portfolio_values).
+                Days missing from the mapping are treated as zero value.
 
         Returns:
             Dictionary with TWR results including daily returns, NAV history, etc.
             daily_returns[i] corresponds to the return from dates[i] to dates[i+1]
             So daily_returns has len(dates) - 1 elements
+            value_history[i] is the portfolio value on dates[i]
         """
         try:
             transactions = self.session.exec(
@@ -66,22 +69,26 @@ class CalculationService(BaseService):
             nav_history = []
             shares_history = []
             dates_history = []
+            value_history = []
+
+            daily_values = batch_value_func(portfolio_id, start_date, end_date)
 
             # External cash flows are added to the portfolio at the end of each day.
             # The first day is only for initialization of navs and shares.
-            v_prev = portfolio_value_func(portfolio_id, start_date)["total_value"]
+            v_prev = daily_values.get(start_date, Decimal("0"))
             nav_prev = Decimal("1.0")  # Initial NAV is 1
             shares_prev = v_prev / nav_prev  # Initialize shares
             nav_history.append(float(nav_prev))
             shares_history.append(float(shares_prev))
             dates_history.append(start_date)
+            value_history.append(float(v_prev))
 
             # Start calculation from the second day
             current_date = start_date + timedelta(days=1)
 
             while current_date <= end_date:
                 # Step 1. Prepare data for today
-                v_today = portfolio_value_func(portfolio_id, current_date)["total_value"]
+                v_today = daily_values.get(current_date, Decimal("0"))
 
                 # Step 2. Calculate external net cash flow in primary currency
                 delta_cf = Decimal("0")
@@ -128,6 +135,7 @@ class CalculationService(BaseService):
                 shares_history.append(float(shares_today))
                 nav_history.append(float(nav_today))
                 dates_history.append(current_date)
+                value_history.append(float(v_today))
 
                 # Step 5. Update data for next day
                 v_prev = v_today
@@ -164,6 +172,7 @@ class CalculationService(BaseService):
                 "dates": dates_history,
                 "nav_history": nav_history,
                 "shares_history": shares_history,
+                "value_history": value_history,
             }
 
         except ValueError:
@@ -182,6 +191,7 @@ class CalculationService(BaseService):
                 "nav_history": [],
                 "shares_history": [],
                 "dates": [],
+                "value_history": [],
             }
 
     def _get_benchmark_prices(

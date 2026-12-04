@@ -78,9 +78,9 @@ class PortfolioService(BaseService):
         # Batch fetch all exchange rates in one query
         primary_currency = self.currency_service.get_primary_currency()
         currency_ids = {a.currency_id for a in assets if a.currency_id != primary_currency.id}
-        rates_map = self.currency_service.get_exchange_rates(
-            list(currency_ids), as_of_date, raise_on_missing=True,
-        )
+        rates_map = self.currency_service.get_exchange_rates_for_dates(
+            list(currency_ids), [as_of_date]
+        ).get(as_of_date, {})
 
         total_value = Decimal("0")
         positions_value = []
@@ -123,6 +123,76 @@ class PortfolioService(BaseService):
             "positions": positions_value,
             "calculation_date": as_of_date,
         }
+
+    def get_daily_portfolio_values(
+        self, portfolio_id: int, start_date: date, end_date: date
+    ) -> dict[date, Decimal]:
+        """Batch-compute total portfolio value in primary currency per day.
+
+        Equivalent to calling ``calculate_portfolio_value`` for every day in
+        ``[start_date, end_date]``, but positions, assets and exchange rates
+        are fetched once for the whole range instead of once per day. Days
+        without stored positions are filled by ``ensure_positions_calculated``
+        and default to zero, matching ``calculate_portfolio_value``.
+
+        Args:
+            portfolio_id: The portfolio ID.
+            start_date: First date of the range.
+            end_date: Last date of the range.
+
+        Returns:
+            Mapping of date to total value; dates without positions are omitted.
+        """
+        if end_date < start_date:
+            return {}
+
+        PositionService(self.session).ensure_positions_calculated(portfolio_id, end_date)
+
+        positions = self.session.exec(
+            select(Position)
+            .where(Position.portfolio_id == portfolio_id)
+            .where(Position.position_date >= start_date)
+            .where(Position.position_date <= end_date)
+        ).all()
+
+        if not positions:
+            return {}
+
+        positions_by_date: dict[date, list[Position]] = defaultdict(list)
+        for position in positions:
+            positions_by_date[position.position_date].append(position)
+
+        asset_map = self.get_asset_map({p.asset_id for p in positions})
+        primary_currency = self.currency_service.get_primary_currency()
+        currency_ids = {
+            a.currency_id for a in asset_map.values() if a.currency_id != primary_currency.id
+        }
+        rates_by_date = self.currency_service.get_exchange_rates_for_dates(
+            list(currency_ids), list(positions_by_date)
+        )
+
+        values: dict[date, Decimal] = {}
+        for position_date, day_positions in positions_by_date.items():
+            total_value = Decimal("0")
+            rates = rates_by_date.get(position_date, {})
+            for position in day_positions:
+                asset = asset_map.get(position.asset_id)
+                if not asset:
+                    raise ValueError(f"Asset {position.asset_id} not found")
+
+                if asset.currency_id == primary_currency.id:
+                    rate = Decimal("1.0")
+                else:
+                    rate = rates.get(asset.currency_id)
+                    if rate is None:
+                        raise ValueError(
+                            f"Exchange rate not found for currency {asset.currency_id} on {position_date}"
+                        )
+
+                total_value += position.market_value * rate
+            values[position_date] = total_value
+
+        return values
 
     def get_portfolio_summary(self, as_of_date: date | None = None) -> dict:
         """Build a snapshot across all portfolios for a given date.
@@ -298,7 +368,7 @@ class PortfolioService(BaseService):
     def twr(self, portfolio_id: int, start_date: date, end_date: date) -> dict:
         """Calculate Time-Weighted Return (TWR) for portfolio."""
         return self.calculation_service.calculate_twr(
-            portfolio_id, start_date, end_date, self.calculate_portfolio_value
+            portfolio_id, start_date, end_date, self.get_daily_portfolio_values
         )
 
     def _get_risk_free_rate(self) -> float:
@@ -373,7 +443,9 @@ class PortfolioService(BaseService):
             assets = list(asset_map.values())
 
             currency_ids = {a.currency_id for a in assets}
-            rates = self.currency_service.get_exchange_rates(list(currency_ids), as_of_date)
+            rates = self.currency_service.get_exchange_rates_for_dates(
+                list(currency_ids), [as_of_date]
+            ).get(as_of_date, {})
 
             for position in relevant_positions:
                 asset = asset_map.get(position.asset_id)
@@ -485,20 +557,26 @@ class PortfolioService(BaseService):
         if not top_positions:
             return {"assets": [], "assets_found": False}
 
-        # 2. Fetch price history for each selected asset
+        # 2. Fetch price history for all selected assets in one query
+        prices = self.session.exec(
+            select(PriceModel)
+            .where(PriceModel.asset_id.in_(list(top_asset_ids)))
+            .where(PriceModel.price_date >= start_date)
+            .where(PriceModel.price_date <= end_date)
+            .order_by(PriceModel.asset_id, PriceModel.price_date)
+        ).all()
+
+        prices_by_asset: dict[int, list[PriceModel]] = defaultdict(list)
+        for price in prices:
+            prices_by_asset[price.asset_id].append(price)
+
         result_assets = []
         for pos in top_positions:
             aid = pos["asset_id"]
-            prices = self.session.exec(
-                select(PriceModel)
-                .where(PriceModel.asset_id == aid)
-                .where(PriceModel.price_date >= start_date)
-                .where(PriceModel.price_date <= end_date)
-                .order_by(PriceModel.price_date)
-            ).all()
+            asset_prices = prices_by_asset.get(aid, [])
 
-            daily_prices = [float(p.price) for p in prices]
-            price_dates = [p.price_date for p in prices]
+            daily_prices = [float(p.price) for p in asset_prices]
+            price_dates = [p.price_date for p in asset_prices]
 
             result_assets.append({
                 "asset_id": aid,
@@ -612,13 +690,16 @@ class PortfolioService(BaseService):
 
         currency_ids = set(asset_currency_map.values())
 
+        # Resolve exchange rates for every previous day in one go
+        rates_by_date = self.currency_service.get_exchange_rates_for_dates(
+            list(currency_ids), date_range_list(start_date, end_date - timedelta(days=1))
+        )
+
         current = start_date + timedelta(days=1)
         while current <= end_date:
             prev_date = current - timedelta(days=1)
             # Exchange rates on prev_date for weight computation
-            rates = self.currency_service.get_exchange_rates(
-                list(currency_ids), prev_date
-            )
+            rates = rates_by_date.get(prev_date, {})
 
             for tag_name, asset_list in tag_assets.items():
                 # --- Compute previous-day market values for weights ---
@@ -636,9 +717,8 @@ class PortfolioService(BaseService):
                     cid = asset_currency_map.get(asset_id)
                     if cid is None:
                         continue
-                    rate = rates.get(cid)
-                    if rate is None:
-                        continue
+                    # Rates omit the primary currency and any unresolved day
+                    rate = rates.get(cid, Decimal("1.0"))
 
                     mv_primary = (
                         prev_pos.market_value * rate * (weight / Decimal("100"))
