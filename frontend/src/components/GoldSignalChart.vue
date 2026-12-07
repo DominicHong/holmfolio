@@ -14,7 +14,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Chart, ChartConfiguration } from 'chart.js'
+import type { Chart, ChartConfiguration, ChartData, LegendItem } from 'chart.js'
 import zoomPlugin from 'chartjs-plugin-zoom'
 import dayjs from 'dayjs'
 import { computed, ref } from 'vue'
@@ -50,16 +50,19 @@ function overlayDataset(
   label: string,
   data: (number | null)[],
   color: string,
-  dashed = false
+  borderWidth = 2,
+  borderDash?: number[]
 ) {
   return {
     label,
     data,
     borderColor: color,
     backgroundColor: color,
-    borderWidth: dashed ? 1 : 1.5,
-    borderDash: dashed ? [5, 4] : undefined,
+    borderWidth,
+    borderDash,
     fill: false,
+    // Legend uses point styles, so a line swatch is needed instead of the default circle
+    pointStyle: 'line' as const,
     tension: 0.2,
     pointRadius: 0,
     pointHoverRadius: 0,
@@ -69,18 +72,20 @@ function overlayDataset(
 
 const BUFFER_BAND_LABEL = 'Buffer Band'
 const BUFFER_BAND_COLOR = '#409EFF'
+const BUFFER_BAND_FILL_COLOR = 'rgba(64, 158, 255, 0.12)'
 
 // Dotted polyline drawn with round caps so each dash renders as a filled dot
-function bufferBandDataset(data: (number | null)[]) {
+function bufferBandDataset(data: (number | null)[], fillToPrevious = false) {
   return {
     label: BUFFER_BAND_LABEL,
     data,
     borderColor: BUFFER_BAND_COLOR,
-    backgroundColor: BUFFER_BAND_COLOR,
+    backgroundColor: fillToPrevious ? BUFFER_BAND_FILL_COLOR : BUFFER_BAND_COLOR,
     borderWidth: 2,
     borderDash: [0.5, 5],
     borderCapStyle: 'round' as const,
-    fill: false,
+    fill: fillToPrevious ? '-1' : false,
+    pointStyle: 'line' as const,
     tension: 0.2,
     pointRadius: 0,
     pointHoverRadius: 0,
@@ -100,9 +105,14 @@ function markerDataset(
     borderColor: color,
     backgroundColor: color,
     showLine: false,
-    pointRadius: 6,
-    pointHoverRadius: 8,
-    pointRotation: rotation
+    // Rotation is ignored for the default circle style, so triangles are needed to tell buy from sell
+    pointStyle: 'triangle' as const,
+    pointRadius: 10,
+    pointHoverRadius: 12,
+    pointRotation: rotation,
+    pointBorderColor: '#ffffff',
+    pointBorderWidth: 2,
+    order: 2
   }
 }
 
@@ -131,15 +141,19 @@ function buildConfig(): ChartConfiguration | null {
     reasons.set(index, `${signal.action.toUpperCase()} (${signal.reason})`)
   }
 
-  const datasets: any[] = [overlayDataset('Close', close, '#303133')]
-  if (props.series.fast) datasets.push(overlayDataset('Fast MA', props.series.fast, '#67C23A'))
-  if (props.series.slow) datasets.push(overlayDataset('Slow MA', props.series.slow, '#909399'))
+  // Close first in the array for legend order; `order` keeps it drawn above the overlays
+  const datasets: any[] = [{ ...overlayDataset('Close', close, '#303133', 2.5), order: 1 }]
+  if (props.series.fast) datasets.push(overlayDataset('Fast MA', props.series.fast, '#2E7D32'))
+  if (props.series.slow) datasets.push(overlayDataset('Slow MA', props.series.slow, '#7B61FF'))
   if (props.series.ref) datasets.push(bufferBandDataset(props.series.ref))
-  if (props.series.ref_upper) datasets.push(bufferBandDataset(props.series.ref_upper))
-  if (props.series.mid) datasets.push(overlayDataset('Middle Band', props.series.mid, '#E6A23C', true))
-  if (props.series.top) datasets.push(overlayDataset('Upper Band', props.series.top, '#E6A23C', true))
-  if (props.series.bottom) datasets.push(overlayDataset('Lower Band', props.series.bottom, '#E6A23C', true))
-  if (props.series.stop) datasets.push(overlayDataset('Stop Price', props.series.stop, '#F56C6C', true))
+  // fill: '-1' targets the previous dataset in the array, so only fill when ref is present
+  if (props.series.ref_upper) {
+    datasets.push(bufferBandDataset(props.series.ref_upper, Boolean(props.series.ref)))
+  }
+  if (props.series.mid) datasets.push(overlayDataset('Middle Band', props.series.mid, '#E6A23C', 1.5, [6, 4]))
+  if (props.series.top) datasets.push(overlayDataset('Upper Band', props.series.top, '#E6A23C', 1.5, [6, 4]))
+  if (props.series.bottom) datasets.push(overlayDataset('Lower Band', props.series.bottom, '#E6A23C', 1.5, [6, 4]))
+  if (props.series.stop) datasets.push(overlayDataset('Stop Price', props.series.stop, '#D93025', 2, [8, 4]))
   datasets.push(markerDataset('Buy', buyPoints, '#67C23A', 0))
   datasets.push(markerDataset('Sell', sellPoints, '#F56C6C', 180))
 
@@ -156,9 +170,11 @@ function buildConfig(): ChartConfiguration | null {
           type: 'linear',
           display: true,
           position: 'left',
-          title: { display: true, text: 'Price' }
+          title: { display: true, text: 'Price' },
+          grid: { color: 'rgba(0, 0, 0, 0.05)' }
         },
         x: {
+          grid: { display: false },
           ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }
         }
       },
@@ -167,8 +183,12 @@ function buildConfig(): ChartConfiguration | null {
           display: true,
           position: 'top',
           labels: {
+            // Buy/Sell legend entries show their triangle markers; line series use the 'line' point style
+            usePointStyle: true,
+            // Legend follows the dataset array order (Close first) instead of the drawing `order`
+            sort: (a: LegendItem, b: LegendItem) => (a.datasetIndex ?? 0) - (b.datasetIndex ?? 0),
             // Both Buffer Band lines share one label; show a single legend entry
-            filter: (item: { text: string; datasetIndex: number }, data: { datasets: { label?: string }[] }) =>
+            filter: (item: LegendItem, data: ChartData) =>
               data.datasets.findIndex((dataset) => dataset.label === item.text) === item.datasetIndex
           }
         },
