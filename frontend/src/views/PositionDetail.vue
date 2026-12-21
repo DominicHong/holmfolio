@@ -16,13 +16,13 @@
     <el-card v-if="position" class="summary-card-section">
       <div class="position-summary">
         <el-row :gutter="20">
-          <el-col :span="6">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">Quantity</div>
               <div class="summary-value">{{ formatQuantity(position.quantity ?? 0) }}</div>
             </div>
           </el-col>
-          <el-col :span="6">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">Average Cost</div>
               <div class="summary-value">
@@ -30,7 +30,24 @@
               </div>
             </div>
           </el-col>
-          <el-col :span="6">
+          <el-col :span="8">
+            <div class="summary-card">
+              <div class="summary-label">
+                <el-tooltip
+                  content="All-in average cost with every realized P&L item amortized (sells, dividends, interest, tax, fees): (cumulative buys incl. fees − sell proceeds + net dividends + net interest − tax) ÷ current quantity"
+                  placement="top"
+                >
+                  <span class="summary-label-help">Diluted Cost</span>
+                </el-tooltip>
+              </div>
+              <div class="summary-value">
+                {{ position.diluted_average_cost == null ? '—' : formatCurrency(position.diluted_average_cost, position.currency ?? null) }}
+              </div>
+            </div>
+          </el-col>
+        </el-row>
+        <el-row :gutter="20" style="margin-top: 16px;">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">Current Price</div>
               <div class="summary-value">
@@ -38,7 +55,7 @@
               </div>
             </div>
           </el-col>
-          <el-col :span="6">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">Market Value</div>
               <div class="summary-value">
@@ -46,9 +63,7 @@
               </div>
             </div>
           </el-col>
-        </el-row>
-        <el-row :gutter="20" style="margin-top: 16px;">
-          <el-col :span="6">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">
                 <span :class="getPnlClass(position.total_pnl)">
@@ -61,7 +76,9 @@
               </div>
             </div>
           </el-col>
-          <el-col :span="6">
+        </el-row>
+        <el-row :gutter="20" style="margin-top: 16px;">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">
                 <span :class="getPnlClass(pnlPercent)">
@@ -74,13 +91,13 @@
               </div>
             </div>
           </el-col>
-          <el-col :span="6">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">Position Date</div>
               <div class="summary-value">{{ formatDate(position.position_date) }}</div>
             </div>
           </el-col>
-          <el-col :span="6">
+          <el-col :span="8">
             <div class="summary-card">
               <div class="summary-label">Currency</div>
               <div class="summary-value">{{ position.currency?.code || 'N/A' }}</div>
@@ -269,6 +286,11 @@ const { reload: reloadPositionDetail } = usePortfolioRefresh(loadPositionDetail)
   font-size: 14px;
   color: #909399;
   margin-bottom: 8px;
+}
+
+.summary-label-help {
+  cursor: help;
+  border-bottom: 1px dotted #c0c4cc;
 }
 
 .summary-value {

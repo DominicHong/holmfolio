@@ -15,6 +15,7 @@ class PositionResponse(BaseModel):
     name: str
     quantity: float
     average_cost: float
+    diluted_average_cost: float | None = None
     current_price: float | None
     market_value: float | None
     market_value_primary: float | None

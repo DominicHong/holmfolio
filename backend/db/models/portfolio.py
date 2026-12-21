@@ -33,7 +33,7 @@ class Position(SQLModel, table=True):
     average_cost: Decimal
     current_price: Decimal | None = None
     market_value: Decimal | None = None
-    total_pnl: Decimal | None = None  # market_value + cash_received_on_sale + dividends_received - cash_paid_on_bought
+    total_pnl: Decimal | None = None  # market_value + realized inflows (sale, dividends, interest) - outflows (buys, tax, fees)
 
     # Add unique constraint for portfolio_id, position_date and asset_id
     __table_args__ = (

@@ -54,6 +54,7 @@ export interface Position {
   name?: string
   quantity?: number
   average_cost?: number
+  diluted_average_cost?: number | null
   current_price?: number
   market_value: number
   market_value_primary?: number

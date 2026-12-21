@@ -188,6 +188,9 @@ def get_positions(
     dividends_by_asset = position_service.get_dividends_by_asset(
         portfolio_id, dividends_as_of
     )
+    net_invested_by_asset = position_service.get_net_invested_by_asset(
+        portfolio_id, dividends_as_of
+    )
 
     result = []
     for position in positions:
@@ -234,6 +237,14 @@ def get_positions(
             if position.quantity is not None and float(position.quantity) == 0.0:
                 is_history = True
 
+        # Diluted cost = net invested capital / quantity, amortizing all
+        # realized P&L (sells, dividends, interest, tax, fees) into the cost
+        # of the shares still held.
+        diluted_average_cost = None
+        if asset and asset.type != "cash" and position.quantity and position.quantity > 0:
+            net_invested = net_invested_by_asset.get(position.asset_id, Decimal("0"))
+            diluted_average_cost = float(net_invested / position.quantity)
+
         result.append(PositionResponse(
             id=position.id,
             portfolio_id=position.portfolio_id,
@@ -242,6 +253,7 @@ def get_positions(
             name=asset.name if asset else "",
             quantity=float(position.quantity),
             average_cost=float(position.average_cost),
+            diluted_average_cost=diluted_average_cost,
             current_price=float(position.current_price) if position.current_price else None,
             market_value=market_value,
             market_value_primary=market_value_primary,

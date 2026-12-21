@@ -20,6 +20,8 @@ class CashFlowTracker:
                 "cash_paid_on_bought": Decimal("0"),
                 "cash_received_on_sale": Decimal("0"),
                 "dividends_received": Decimal("0"),
+                "interest_received": Decimal("0"),
+                "tax_paid": Decimal("0"),
             }
         )
 
@@ -87,6 +89,41 @@ class PositionService(BaseService):
             fees = txn.fees or Decimal("0")
             totals[txn.asset_id] += txn.amount - fees
         return totals
+
+    def get_net_invested_by_asset(
+        self, portfolio_id: int, end_date: date
+    ) -> dict[int, Decimal]:
+        """Get net cash invested per asset up to end_date (inclusive).
+
+        Net invested sums every P&L-affecting cash flow of an asset:
+        buys and taxes paid add ``amount + fees``; sells, dividends and
+        interest received subtract ``amount - fees``. Dividing it by the
+        current quantity yields the diluted average cost, which amortizes
+        all realized P&L into the cost of the shares still held.
+
+        Args:
+            portfolio_id: The portfolio ID
+            end_date: Last trade date to include (inclusive)
+
+        Returns:
+            A dict mapping ``asset_id`` to net invested amount in the
+            asset's own currency.
+        """
+        transactions = self.session.exec(
+            select(Transaction)
+            .where(Transaction.portfolio_id == portfolio_id)
+            .where(Transaction.trade_date <= end_date)
+        ).all()
+
+        net_invested: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
+        for txn in transactions:
+            amount = txn.amount or Decimal("0")
+            fees = txn.fees or Decimal("0")
+            if txn.action in ("buy", "tax"):
+                net_invested[txn.asset_id] += amount + fees
+            elif txn.action in ("sell", "dividends", "interest"):
+                net_invested[txn.asset_id] -= amount - fees
+        return dict(net_invested)
 
     def _get_cash_asset(self, currency_id: int) -> Asset | None:
         """Get the cash asset for a given currency."""
@@ -362,6 +399,10 @@ class PositionService(BaseService):
                 self._handle_sell(txn, asset_pos, cash_pos, cash_flows)
             case "dividends":
                 self._handle_dividends(txn, asset_pos, cash_pos, cash_flows)
+            case "tax":
+                self._handle_tax(txn, cash_pos, cash_flows)
+            case "interest":
+                self._handle_interest(txn, cash_pos, cash_flows)
             case "split":
                 self._handle_split(txn, asset_pos, cash_pos, cash_flows)
             case "cash_in":
@@ -397,6 +438,22 @@ class PositionService(BaseService):
         """Handle dividends transaction."""
         fees = txn.fees or Decimal("0")
         cash_flows.add(txn.asset_id, "dividends_received", txn.amount - fees)
+        cash_pos.quantity += txn.amount - fees
+
+    def _handle_tax(
+        self, txn: Transaction, cash_pos: Position, cash_flows: CashFlowTracker
+    ) -> None:
+        """Handle tax transaction (cash outflow that reduces P&L)."""
+        fees = txn.fees or Decimal("0")
+        cash_flows.add(txn.asset_id, "tax_paid", txn.amount + fees)
+        cash_pos.quantity -= txn.amount + fees
+
+    def _handle_interest(
+        self, txn: Transaction, cash_pos: Position, cash_flows: CashFlowTracker
+    ) -> None:
+        """Handle interest transaction (cash inflow that increases P&L)."""
+        fees = txn.fees or Decimal("0")
+        cash_flows.add(txn.asset_id, "interest_received", txn.amount - fees)
         cash_pos.quantity += txn.amount - fees
 
     def _handle_split(
@@ -455,5 +512,7 @@ class PositionService(BaseService):
                     - market_value_0
                     + cash_flows.get(asset_id, "cash_received_on_sale")
                     + cash_flows.get(asset_id, "dividends_received")
+                    + cash_flows.get(asset_id, "interest_received")
                     - cash_flows.get(asset_id, "cash_paid_on_bought")
+                    - cash_flows.get(asset_id, "tax_paid")
                 )
