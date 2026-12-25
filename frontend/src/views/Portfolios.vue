@@ -16,16 +16,18 @@
 
       <div class="portfolio-controls">
         <el-tooltip content="Snapshot date for all portfolios" placement="top">
-          <el-date-picker
-            v-model="asOfDate"
-            type="date"
-            placeholder="As of date"
-            format="YYYY-MM-DD"
-            value-format="YYYY-MM-DD"
-            :disabled-date="disabledDate"
-            style="width: 150px"
-            @change="loadData"
-          />
+          <div>
+            <el-date-picker
+              v-model="asOfDate"
+              type="date"
+              placeholder="As of date"
+              format="YYYY-MM-DD"
+              value-format="YYYY-MM-DD"
+              :disabled-date="disabledDate"
+              style="width: 150px"
+              @change="loadData"
+            />
+          </div>
         </el-tooltip>
         <el-button type="primary" :icon="Plus" @click="openCreateDialog">
           New Portfolio

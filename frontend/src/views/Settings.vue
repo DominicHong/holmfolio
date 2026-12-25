@@ -71,11 +71,29 @@
                 <el-option v-for="currency in currencies" :key="currency.id" :label="currency.code" :value="currency.id" />
               </el-select>
             </el-form-item>
-            <el-form-item label="Display Format">
-              <el-radio-group id="display-format" v-model="currencySettings.display_format">
-                <el-radio value="primary">Primary Currency</el-radio>
-                <el-radio value="original">Original Currency</el-radio>
-              </el-radio-group>
+            <el-form-item label="Display Format" for="display-format-primary">
+              <div class="display-format-options" role="radiogroup" aria-label="Display Format">
+                <label class="display-format-option">
+                  <input
+                    id="display-format-primary"
+                    v-model="currencySettings.display_format"
+                    type="radio"
+                    name="display_format"
+                    value="primary"
+                  />
+                  <span>Primary Currency</span>
+                </label>
+                <label class="display-format-option">
+                  <input
+                    id="display-format-original"
+                    v-model="currencySettings.display_format"
+                    type="radio"
+                    name="display_format"
+                    value="original"
+                  />
+                  <span>Original Currency</span>
+                </label>
+              </div>
             </el-form-item>
             <el-form-item>
               <el-button type="primary" @click="saveCurrencySettings">Save</el-button>
@@ -240,7 +258,7 @@
           <el-input id="benchmark-description" v-model="benchmarkForm.description" type="textarea" placeholder="Optional description" />
         </el-form-item>
         <el-form-item label="Composite">
-          <el-checkbox v-model="benchmarkForm.is_composite">Is Composite Benchmark</el-checkbox>
+          <el-checkbox id="benchmark-is-composite" v-model="benchmarkForm.is_composite">Is Composite Benchmark</el-checkbox>
         </el-form-item>
 
         <template v-if="benchmarkForm.is_composite">
@@ -249,6 +267,7 @@
             <el-form-item :label="`#${index + 1}`" style="margin-bottom: 10px;">
               <el-select
                 v-model="component.component_benchmark_id"
+                :aria-label="`Component ${index + 1} benchmark`"
                 placeholder="Select benchmark"
                 style="width: 220px"
                 filterable
@@ -262,6 +281,7 @@
               </el-select>
               <el-input-number
                 v-model="component.weight"
+                :aria-label="`Component ${index + 1} weight`"
                 :precision="4"
                 :min="0"
                 :max="1"
@@ -713,6 +733,37 @@ onMounted(async () => {
 .el-card :deep(.el-card__header) {
   background: #f8fafc;
   border-bottom: 1px solid #e8ecf1;
+}
+
+.display-format-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  min-height: 32px;
+}
+
+.display-format-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #606266;
+  cursor: pointer;
+  user-select: none;
+}
+
+.display-format-option input[type='radio'] {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: #409eff;
+  cursor: pointer;
+}
+
+.display-format-option:has(input:checked) {
+  color: #409eff;
 }
 
 .component-row {
