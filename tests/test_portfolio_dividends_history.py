@@ -164,13 +164,11 @@ def test_get_positions_on_date_returns_closed_position(test_db: Session, history
     assert float(stock_pos.quantity) == 0.0
 
 
-def test_get_positions_endpoint_marks_history_and_dividends(test_db: Session, history_test_data):
+def test_get_positions_endpoint_marks_history_and_dividends(
+    test_db: Session, history_test_data, api_client
+):
     """The /portfolios/{id}/positions endpoint flags closed positions and
     attaches dividend totals (in asset and primary currency)."""
-    from fastapi.testclient import TestClient
-    from backend.main import app
-    from backend.db import get_session
-
     portfolio, stock, etf, cny_cash = history_test_data
     service = PositionService(test_db)
     service.compute_period_end_positions(
@@ -180,40 +178,31 @@ def test_get_positions_endpoint_marks_history_and_dividends(test_db: Session, hi
         save_to_db=True,
     )
 
-    # Override the dependency to use the test session
-    def override_get_session():
-        yield test_db
+    resp = api_client.get(
+        f"/api/v1/portfolios/{portfolio.id}/positions",
+        params={"as_of_date": "2025-03-01"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
 
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        resp = client.get(
-            f"/api/v1/portfolios/{portfolio.id}/positions",
-            params={"as_of_date": "2025-03-01"},
-        )
-        assert resp.status_code == 200
-        data = resp.json()
+    by_symbol = {p["symbol"]: p for p in data}
 
-        by_symbol = {p["symbol"]: p for p in data}
+    # The fully-sold stock is flagged as history and carries its dividend
+    stock_pos = by_symbol[stock.symbol]
+    assert stock_pos["is_history"] is True
+    assert stock_pos["quantity"] == 0.0
+    assert stock_pos["dividends"] == 99.0
+    # CNY is the primary currency, so dividends_primary equals dividends
+    assert stock_pos["dividends_primary"] == 99.0
 
-        # The fully-sold stock is flagged as history and carries its dividend
-        stock_pos = by_symbol[stock.symbol]
-        assert stock_pos["is_history"] is True
-        assert stock_pos["quantity"] == 0.0
-        assert stock_pos["dividends"] == 99.0
-        # CNY is the primary currency, so dividends_primary equals dividends
-        assert stock_pos["dividends_primary"] == 99.0
+    # The still-held ETF is not history and has no dividends (0.0, not None,
+    # so the frontend always renders the correct currency symbol)
+    etf_pos = by_symbol[etf.symbol]
+    assert etf_pos["is_history"] is False
+    assert etf_pos["quantity"] == 10000.0
+    assert etf_pos["dividends"] == 0.0
+    assert etf_pos["dividends_primary"] == 0.0
 
-        # The still-held ETF is not history and has no dividends (0.0, not None,
-        # so the frontend always renders the correct currency symbol)
-        etf_pos = by_symbol[etf.symbol]
-        assert etf_pos["is_history"] is False
-        assert etf_pos["quantity"] == 10000.0
-        assert etf_pos["dividends"] == 0.0
-        assert etf_pos["dividends_primary"] == 0.0
-
-        # Cash is never history
-        cash_pos = by_symbol[cny_cash.symbol]
-        assert cash_pos["is_history"] is False
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+    # Cash is never history
+    cash_pos = by_symbol[cny_cash.symbol]
+    assert cash_pos["is_history"] is False

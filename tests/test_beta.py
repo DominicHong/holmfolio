@@ -7,12 +7,12 @@ from decimal import Decimal
 from datetime import date, timedelta
 
 from backend.db.models import (
-    Benchmark, BenchmarkPrice, Position,
-    Price, Tag, TagCategory, AssetTag,
+    Benchmark, BenchmarkPrice, Price, TagCategory, AssetTag,
 )
 from backend.services.calculation import CalculationService
 from backend.services.portfolio import PortfolioService
 from sqlmodel import select
+from tests.helpers import add_position, add_positions_from_series, build_price_series
 
 
 # =============================================================================
@@ -52,13 +52,11 @@ class TestCalculateBeta:
         assert beta == pytest.approx(-1.0, abs=1e-9)
 
     def test_beta_zero_covariance(self):
-        """Uncorrelated returns → beta ≈ 0."""
-        np.random.seed(42)
-        rp = np.random.randn(100) * 0.02
-        rb = np.random.randn(100) * 0.02
+        """Uncorrelated returns → beta = 0."""
+        rb = np.array([1.0, -1.0, 1.0, -1.0])
+        rp = np.array([1.0, 1.0, -1.0, -1.0])
         beta = CalculationService.calculate_beta(rp, rb)
-        # With 100 random points, beta should be small
-        assert abs(beta) < 0.5
+        assert beta == pytest.approx(0.0, abs=1e-12)
 
     def test_insufficient_data_single_point(self):
         """Single return point → beta = 0.0."""
@@ -100,7 +98,7 @@ class TestCalculateBeta:
         rp = np.array([0.01, 0.02, 0.03], dtype=float)
         rb = np.array([0.01, 0.02], dtype=float)
         beta = CalculationService.calculate_beta(rp, rb)
-        assert isinstance(beta, float)
+        assert beta == 0.0
 
 
 # =============================================================================
@@ -227,33 +225,6 @@ class TestAggregateReturnsToFrequency:
 # calculate_tag_beta() integration tests
 # =============================================================================
 
-# Helper: build a price series from decimal return percentages (e.g. 5 = +5%).
-def _build_price_series(initial, returns, num_days):
-    prices = [initial]
-    for i in range(1, num_days):
-        r = returns[(i - 1) % len(returns)]
-        prices.append(prices[-1] * (Decimal("100") + r) / Decimal("100"))
-    return prices
-
-
-def _add_position(test_db, portfolio_id, asset_id, d, quantity, price):
-    """Add a position with consistent market_value = quantity × price."""
-    q = Decimal(str(quantity))
-    p = Decimal(str(price))
-    test_db.add(Position(
-        portfolio_id=portfolio_id, asset_id=asset_id, position_date=d,
-        quantity=q, average_cost=p,
-        current_price=p, market_value=q * p, total_pnl=Decimal("0"),
-    ))
-
-
-def _add_positions_from_series(test_db, portfolio_id, asset_id, base_date, prices, quantity=100):
-    """Add one position per day following *prices* (length = num_days)."""
-    for i, p in enumerate(prices):
-        _add_position(test_db, portfolio_id, asset_id,
-                      base_date + timedelta(days=i), quantity, p)
-
-
 @pytest.fixture
 def setup_benchmark(test_db):
     """Create a benchmark with 30 days of price data."""
@@ -300,24 +271,6 @@ class TestTagBeta:
             frequency=frequency,
         )
 
-    @pytest.fixture
-    def setup_tags(self, test_db):
-        """Setup tag category and tags."""
-        category = TagCategory(name="行业", description="Industry")
-        test_db.add(category)
-        test_db.flush()
-
-        tags = [
-            Tag(name="科技", category_id=category.id),
-            Tag(name="银行", category_id=category.id),
-            Tag(name="消费", category_id=category.id),
-        ]
-        for t in tags:
-            test_db.add(t)
-        test_db.commit()
-
-        return {"category": category, "tags": {t.name: t for t in tags}}
-
     def test_tag_data_points_per_tag(self, test_db, setup_tags, setup_assets, setup_benchmark):
         """tag_data_points must report each tag's own aligned return count.
 
@@ -341,13 +294,13 @@ class TestTagBeta:
         end_date = base_date + timedelta(days=num_days - 1)
 
         returns = [Decimal("5"), Decimal("-3"), Decimal("7"), Decimal("-2")]
-        tech_prices = _build_price_series(Decimal("100"), returns, num_days)
+        tech_prices = build_price_series(Decimal("100"), returns, num_days)
         bank_prices = [Decimal("100")] * 10
         for i in range(10, num_days):
             bank_prices.append(bank_prices[-1] * tech_prices[i] / tech_prices[i - 1])
 
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech_prices)
-        _add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -399,8 +352,8 @@ class TestTagBeta:
             bank_r = 1 + bm_r * 0.5
             tech_price = tech_price * Decimal(str(round(tech_r, 8)))
             bank_price = bank_price * Decimal(str(round(bank_r, 8)))
-            _add_position(test_db, portfolio.id, assets["TECH1"].id, d, 100, tech_price)
-            _add_position(test_db, portfolio.id, assets["BANK1"].id, d, 100, bank_price)
+            add_position(test_db, portfolio.id, assets["TECH1"].id, d, 100, tech_price)
+            add_position(test_db, portfolio.id, assets["BANK1"].id, d, 100, bank_price)
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -442,8 +395,8 @@ class TestTagBeta:
         base_date = date(2024, 1, 1)
         num_days = 30
         # Constant 1% daily growth in price
-        prices = _build_price_series(Decimal("100"), [Decimal("1")], num_days)
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), [Decimal("1")], num_days)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -494,8 +447,8 @@ class TestTagBeta:
 
         # Add some position data so the tag exists
         base_date = date(2024, 1, 1)
-        prices = _build_price_series(Decimal("100"), [Decimal("2")], 10)
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), [Decimal("2")], 10)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -520,8 +473,8 @@ class TestTagBeta:
 
         base_date = date(2024, 1, 1)
         num_days = 10  # < 20
-        prices = _build_price_series(Decimal("100"), [Decimal("3"), Decimal("-1")], num_days)
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), [Decimal("3"), Decimal("-1")], num_days)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -532,32 +485,6 @@ class TestTagBeta:
         assert result["tags"] == []
         assert "科技" in result["insufficient_data_tags"]
         assert result["data_points"] == 0
-
-    def test_multi_currency_conversion(self, test_db, setup_tags, setup_assets,
-                                        setup_exchange_rates, setup_benchmark):
-        """HKD-denominated positions converted to CNY for weight computation."""
-        portfolio = test_db._test_portfolio
-        tag_data = setup_tags
-        assets = setup_assets
-        tech_tag = tag_data["tags"]["科技"]  # TECH1 is CNY
-        benchmark = setup_benchmark
-
-        test_db.add(AssetTag(asset_id=assets["TECH1"].id, tag_id=tech_tag.id, weight=Decimal("100")))
-        test_db.commit()
-
-        base_date = date(2024, 1, 1)
-        num_days = 30
-        prices = _build_price_series(Decimal("100"), [Decimal("2"), Decimal("-1")], num_days)
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
-        test_db.commit()
-
-        result = self._calc_tag_beta(
-            test_db, portfolio.id, base_date, base_date + timedelta(days=num_days - 1),
-            tag_data["category"].id, benchmark.id, frequency="daily",
-        )
-
-        assert len(result["tags"]) == 1
-        assert result["data_points"] >= 20
 
     def test_weekly_frequency(self, test_db, setup_tags, setup_assets):
         """Weekly frequency should produce fewer data points than daily and valid beta."""
@@ -583,8 +510,8 @@ class TestTagBeta:
 
         base_date = date(2024, 1, 1)
         num_days = 60
-        prices = _build_price_series(Decimal("100"), [Decimal("1")], num_days)
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), [Decimal("1")], num_days)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -620,8 +547,8 @@ class TestTagBeta:
 
         base_date = date(2024, 1, 1)
         num_days = 90
-        prices = _build_price_series(Decimal("100"), [Decimal("1")], num_days)
-        _add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), [Decimal("1")], num_days)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -688,7 +615,7 @@ class TestTagBeta:
                 qty = 200
             elif i == 20:
                 qty = 50
-            _add_position(test_db, portfolio.id, assets["TECH1"].id, d, qty, price)
+            add_position(test_db, portfolio.id, assets["TECH1"].id, d, qty, price)
         test_db.commit()
 
         result = self._calc_tag_beta(
@@ -781,8 +708,8 @@ class TestAssetBeta:
         _add_prices_from_series(test_db, assets["TECH1"].id, base_date, tech_prices)
         _add_prices_from_series(test_db, assets["BANK1"].id, base_date, bank_prices)
         # Positions on end_date so assets appear in top-N by market value
-        _add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, tech_prices[-1])
-        _add_position(test_db, portfolio.id, assets["BANK1"].id, end_date, 100, bank_prices[-1])
+        add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, tech_prices[-1])
+        add_position(test_db, portfolio.id, assets["BANK1"].id, end_date, 100, bank_prices[-1])
         test_db.commit()
 
         result = self._calc_asset_beta(
@@ -813,7 +740,7 @@ class TestAssetBeta:
         # BANK2 is HKD-denominated; give it high beta (~2.0)
         bank_prices = _build_sensitivity_prices(bm_price_dict, bm_dates, 0, num_days, 2.0)
         _add_prices_from_series(test_db, assets["BANK2"].id, base_date, bank_prices)
-        _add_position(test_db, portfolio.id, assets["BANK2"].id, end_date, 100, bank_prices[-1])
+        add_position(test_db, portfolio.id, assets["BANK2"].id, end_date, 100, bank_prices[-1])
         test_db.commit()
 
         result = self._calc_asset_beta(
@@ -824,6 +751,9 @@ class TestAssetBeta:
         assert result["assets"][0]["symbol"] == "BANK2"
         assert result["data_points"] >= 20
         assert result["assets"][0]["beta"] > 1.5
+        # Market value is reported in CNY: 100 shares * price * 0.92.
+        expected_market_value = 100 * float(bank_prices[-1]) * 0.92
+        assert result["assets"][0]["market_value"] == pytest.approx(expected_market_value)
 
     def test_weekly_frequency_asset_beta(self, test_db, setup_assets):
         """Weekly frequency should aggregate returns and produce fewer data points."""
@@ -850,7 +780,7 @@ class TestAssetBeta:
 
         prices = _build_sensitivity_prices(bm_price_dict, bm_dates, 0, num_days, 1.5)
         _add_prices_from_series(test_db, assets["TECH1"].id, base_date, prices)
-        _add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
+        add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
         test_db.commit()
 
         result = self._calc_asset_beta(
@@ -871,9 +801,9 @@ class TestAssetBeta:
         base_date = date(2024, 1, 1)
         num_days = 10  # < 20
         end_date = base_date + timedelta(days=num_days - 1)
-        prices = _build_price_series(Decimal("100"), [Decimal("3"), Decimal("-1")], num_days)
+        prices = build_price_series(Decimal("100"), [Decimal("3"), Decimal("-1")], num_days)
         _add_prices_from_series(test_db, assets["TECH1"].id, base_date, prices)
-        _add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
+        add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
         test_db.commit()
 
         result = self._calc_asset_beta(
@@ -901,9 +831,9 @@ class TestAssetBeta:
         base_date = date(2024, 1, 1)
         num_days = 30
         end_date = base_date + timedelta(days=num_days - 1)
-        prices = _build_price_series(Decimal("100"), [Decimal("2")], num_days)
+        prices = build_price_series(Decimal("100"), [Decimal("2")], num_days)
         _add_prices_from_series(test_db, assets["TECH1"].id, base_date, prices)
-        _add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
+        add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
         test_db.commit()
 
         result = self._calc_asset_beta(
@@ -946,16 +876,16 @@ class TestAssetBeta:
 
         # TECH1: prices only for last 25 days (days 6-30) → 24 aligned returns.
         # Higher quantity so it ranks FIRST by market value.
-        tech_prices = _build_price_series(Decimal("100"), [Decimal("1")], 25)
+        tech_prices = build_price_series(Decimal("100"), [Decimal("1")], 25)
         tech_base = base_date + timedelta(days=5)
         _add_prices_from_series(test_db, assets["TECH1"].id, tech_base, tech_prices)
-        _add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 200, tech_prices[-1])
+        add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 200, tech_prices[-1])
 
         # BANK1: prices for all 30 days → 29 aligned returns. Lower quantity so
         # it ranks LAST (the asset whose data_points the bug would wrongly return).
-        bank_prices = _build_price_series(Decimal("100"), [Decimal("1")], num_days)
+        bank_prices = build_price_series(Decimal("100"), [Decimal("1")], num_days)
         _add_prices_from_series(test_db, assets["BANK1"].id, base_date, bank_prices)
-        _add_position(test_db, portfolio.id, assets["BANK1"].id, end_date, 100, bank_prices[-1])
+        add_position(test_db, portfolio.id, assets["BANK1"].id, end_date, 100, bank_prices[-1])
         test_db.commit()
 
         result = self._calc_asset_beta(
@@ -982,9 +912,9 @@ class TestAssetBeta:
         base_date = date(2024, 1, 1)
         num_days = 30
         end_date = base_date + timedelta(days=num_days - 1)
-        prices = _build_price_series(Decimal("100"), [Decimal("1")], num_days)
+        prices = build_price_series(Decimal("100"), [Decimal("1")], num_days)
         _add_prices_from_series(test_db, assets["TECH1"].id, base_date, prices)
-        _add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
+        add_position(test_db, portfolio.id, assets["TECH1"].id, end_date, 100, prices[-1])
         test_db.commit()
 
         with pytest.raises(ValueError, match="Unsupported frequency"):

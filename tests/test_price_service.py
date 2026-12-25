@@ -8,8 +8,7 @@ from decimal import Decimal
 from sqlmodel import Session, select
 from sqlalchemy.exc import IntegrityError
 
-# 使用绝对导入，避免sys.path操作
-from backend.db.models import Asset, Price, Currency
+from backend.db.models import Price
 from backend.services import PriceService
 
 
@@ -29,9 +28,8 @@ def price_test_data(test_db: Session):
     )
     test_db.add(price)
     test_db.commit()
-    test_db.refresh(price)
-    
-    return asset, price
+
+    return asset
 
 
 class TestPriceService:
@@ -39,8 +37,7 @@ class TestPriceService:
     
     def test_get_latest_price(self, test_db: Session, price_test_data):
         """Test get_latest_price method returns correct price"""
-        # Get the asset
-        asset, price = price_test_data
+        asset = price_test_data
         
         # Create PriceService instance
         price_service = PriceService(test_db)
@@ -55,8 +52,7 @@ class TestPriceService:
     
     def test_unique_constraint(self, test_db: Session, price_test_data):
         """Test that unique constraint prevents duplicate prices for same asset and date"""
-        # Get the asset
-        asset, price = price_test_data
+        asset = price_test_data
         
         # Try to insert a duplicate price
         duplicate_price = Price(

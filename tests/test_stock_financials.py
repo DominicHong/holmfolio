@@ -11,6 +11,7 @@ from backend.data_source import THSDataSource
 
 
 @pytest.mark.production
+@pytest.mark.requires_sdk
 class TestStockFinancialsRealData:
     """Test stock financials fetching with real THS API data."""
 
@@ -68,7 +69,7 @@ class TestStockFinancialsRealData:
             equity_belong_to_parent = 1282355000000.00
             ni_to_parent = 150747000000.00
 
-        Tolerance: 10000 (精确度至万元位)
+        Tolerance: 1,000,000
         """
         symbols = ["00700.HK", "600036.SH"]
         as_of_date = date(2026, 6, 30)
@@ -94,11 +95,11 @@ class TestStockFinancialsRealData:
         self._assert_financials(results, as_of_date, expected, tolerance=1000000)
 
     def test_get_stock_financials_20260522(self, ths_data_source):
-        """Test get_stock_financials for 2026-05-22 (today, within Q2 end).
+        """Test get_stock_financials for 2026-05-22 (within Q2 2026).
 
         Equity and TTM ni should be the same as 2026-06-30 (equity and TTM ni
         now include Tencent's H1 2026 report ingested after the original
-        expectations were recorded).
+        expectations were recorded). Tolerance: 10,000.
         """
         symbols = ["00700.HK", "600036.SH"]
         as_of_date = date(2026, 5, 22)
@@ -121,7 +122,7 @@ class TestStockFinancialsRealData:
             as_of_date=as_of_date,
         )
 
-        self._assert_financials(results, as_of_date, expected)
+        self._assert_financials(results, as_of_date, expected, tolerance=10_000)
 
 
 if __name__ == "__main__":

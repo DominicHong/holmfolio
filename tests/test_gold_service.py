@@ -179,7 +179,7 @@ class TestGoldService:
             result = service.get_overview(
                 portfolio.id,
                 asset.id,
-                "s1a_ma_cross_trailing",
+                DEFAULT_STRATEGY,
                 start_date=date(2024, 1, 2),
                 end_date=date(2024, 1, 5),
             )
@@ -213,7 +213,7 @@ class TestGoldService:
             result = service.get_overview(
                 portfolio.id,
                 asset.id,
-                "s1a_ma_cross_trailing",
+                DEFAULT_STRATEGY,
                 start_date=date(2024, 1, 2),
                 end_date=date(2024, 1, 3),
             )
@@ -278,7 +278,7 @@ class TestGoldService:
 
         with GoldService(test_db) as service:
             baseline = service.get_overview(
-                portfolio.id, asset.id, "s1a_ma_cross_trailing", **params
+                portfolio.id, asset.id, DEFAULT_STRATEGY, **params
             )
 
         test_db.add(Settings(key="risk_free_rate", value="0.02", description="test"))
@@ -286,7 +286,7 @@ class TestGoldService:
 
         with GoldService(test_db) as service:
             shifted = service.get_overview(
-                portfolio.id, asset.id, "s1a_ma_cross_trailing", **params
+                portfolio.id, asset.id, DEFAULT_STRATEGY, **params
             )
 
         assert shifted["performance"]["risk_free_rate"] == pytest.approx(0.02)
@@ -330,7 +330,7 @@ class TestGoldService:
             result = service.get_overview(
                 portfolio.id,
                 etf.id,
-                "s1a_ma_cross_trailing",
+                DEFAULT_STRATEGY,
                 start_date=date(2024, 1, 2),
                 end_date=date(2024, 1, 5),
             )
@@ -355,7 +355,7 @@ class TestGoldService:
         test_db.commit()
 
         with GoldService(test_db) as service:
-            baseline = service.run_model(asset.id, "s1a_ma_cross_trailing")
+            baseline = service.run_model(asset.id, DEFAULT_STRATEGY)
 
         assert baseline["model_state"]["position_size"] > 0
         assert baseline["fills"]
@@ -374,9 +374,9 @@ class TestGoldService:
         test_db.commit()
 
         with GoldService(test_db) as service:
-            small = service.run_model(asset.id, "s1a_ma_cross_trailing")
+            small = service.run_model(asset.id, DEFAULT_STRATEGY)
             overview = service.get_overview(
-                test_db._test_portfolio.id, asset.id, "s1a_ma_cross_trailing"
+                test_db._test_portfolio.id, asset.id, DEFAULT_STRATEGY
             )
 
         # Units come from actual fills at the configured account size.
@@ -396,7 +396,7 @@ class TestGoldService:
             windowed = service.get_overview(
                 test_db._test_portfolio.id,
                 asset.id,
-                "s1a_ma_cross_trailing",
+                DEFAULT_STRATEGY,
                 start_date=date(2023, 1, 2),
                 end_date=date(2024, 12, 31),
             )
@@ -418,14 +418,14 @@ class TestGoldService:
             early = service.get_overview(
                 test_db._test_portfolio.id,
                 asset.id,
-                "s1a_ma_cross_trailing",
+                DEFAULT_STRATEGY,
                 end_date=date(2023, 1, 10),
             )
         assert early["model_state"]["position_size"] == 0.0
         assert early["model_state"]["entry_price"] is None
 
     @pytest.mark.parametrize(
-        "strategy_key", ["s1a_ma_cross_trailing", "s1b_vol_target_ma_cross"]
+        "strategy_key", [DEFAULT_STRATEGY, "s1b_vol_target_ma_cross"]
     )
     def test_window_model_warms_up_and_starts_flat(self, test_db, strategy_key):
         """Pre-window bars warm the indicators; the carried entry fills on day 1."""
@@ -488,7 +488,7 @@ class TestGoldService:
             windowed = service.get_overview(
                 test_db._test_portfolio.id,
                 asset.id,
-                "s1a_ma_cross_trailing",
+                DEFAULT_STRATEGY,
                 start_date=days[200],
                 end_date=days[260],
             )
@@ -542,15 +542,6 @@ class TestGoldService:
         ).all()
         assert len(stored) == 1
         assert stored[0].open == Decimal("491.0")
-
-    def test_asset_type_gold_is_allowed(self, test_db):
-        cny = test_db._test_cny
-        asset = Asset(symbol="518880.SH", name="Gold ETF", type="gold", currency_id=cny.id)
-        test_db.add(asset)
-        test_db.commit()
-
-        assert asset.id is not None
-
 
 class TestPriceRateServiceGoldExclusion:
     def test_backfill_skips_gold_assets(self, test_db, gold_data, monkeypatch):

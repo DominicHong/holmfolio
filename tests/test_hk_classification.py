@@ -1,16 +1,17 @@
 """Unit tests for THSDataSource HK stock info cache resolution.
 
-Mocks the AI classification step and the OpenCode endpoint; no network or
-real THS SDK required. The THSDataSource singleton is created at import time
-(backend.data_source is imported by conftest / other tests); THS login is
-deferred until the first THS API call, so reusing the module-level
-``ths_source`` instance is safe.
+Mocks the AI classification client; no network or real THS SDK required.
+The THSDataSource singleton is created at import time (backend.data_source is
+imported by conftest / other tests); THS login is deferred until the first THS
+API call, so reusing the module-level ``ths_source`` instance is safe.
 """
 
 import json
 from unittest.mock import patch
 
 from backend.data_source import ths_source, HK_STOCK_CACHE_FILE
+
+_ORIGINAL_CACHE_BYTES = HK_STOCK_CACHE_FILE.read_bytes()
 
 
 def test_resolve_uses_cached_entries_without_ai(tmp_path, monkeypatch):
@@ -40,7 +41,19 @@ def test_resolve_uses_cached_entries_without_ai(tmp_path, monkeypatch):
 
 def test_resolve_calls_ai_for_missing_and_persists(tmp_path, monkeypatch):
     cache_file = tmp_path / "hk_stock_cache.json"
-    cache_file.write_text("{}", encoding="utf-8")
+    cache_file.write_text(
+        json.dumps(
+            {
+                "0700.HK": {
+                    "symbol": "0700.HK",
+                    "is_red_chip": False,
+                    "is_dual_listed": False,
+                    "a_share_symbol": None,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.setattr("backend.data_source.HK_STOCK_CACHE_FILE", cache_file)
 
     def fake_classify(symbol):
@@ -56,14 +69,14 @@ def test_resolve_calls_ai_for_missing_and_persists(tmp_path, monkeypatch):
     ) as mock_ai:
         info = ths_source._resolve_hk_stock_info(["09988.HK", "0700.HK"])
 
-    # Only missing symbol triggers an AI call
-    assert mock_ai.call_count == 2
-    mock_ai.assert_any_call("09988.HK")
-    mock_ai.assert_any_call("0700.HK")
+    # Only the missing symbol triggers an AI call; the cached entry is reused.
+    assert mock_ai.call_count == 1
+    mock_ai.assert_called_once_with("09988.HK")
+    assert info["0700.HK"]["is_red_chip"] is False
     assert info["09988.HK"]["is_red_chip"] is True
     assert info["09988.HK"]["a_share_symbol"] == "600938.SH"
 
-    # Cache file should now contain both new entries
+    # Cache file should contain the existing entry plus the new one
     persisted = json.loads(cache_file.read_text(encoding="utf-8"))
     assert "09988.HK" in persisted
     assert "0700.HK" in persisted
@@ -104,7 +117,7 @@ def test_resolve_skips_ai_when_api_key_missing(tmp_path, monkeypatch):
     assert persisted == {}
 
 
-def test_classify_via_ai_normalizes_a_share_symbol(monkeypatch):
+def test_classify_via_ai_normalizes_a_share_symbol():
     # ai_agent_client.is_configured is checked in _resolve_hk_stock_info; here we
     # exercise _classify_hk_stock_via_ai directly.
     with patch("backend.data_source.ai_agent_client") as mock_client:
@@ -122,7 +135,7 @@ def test_classify_via_ai_normalizes_a_share_symbol(monkeypatch):
     }
 
 
-def test_classify_via_ai_rejects_malformed_a_share_symbol(monkeypatch):
+def test_classify_via_ai_rejects_malformed_a_share_symbol():
     with patch("backend.data_source.ai_agent_client") as mock_client:
         mock_client.chat_json.return_value = {
             "is_red_chip": False,
@@ -135,7 +148,7 @@ def test_classify_via_ai_rejects_malformed_a_share_symbol(monkeypatch):
     assert info["a_share_symbol"] is None
 
 
-def test_classify_via_ai_returns_none_on_ai_failure(monkeypatch):
+def test_classify_via_ai_returns_none_on_ai_failure():
     with patch("backend.data_source.ai_agent_client") as mock_client:
         mock_client.chat_json.side_effect = RuntimeError("boom")
         info = ths_source._classify_hk_stock_via_ai("0939.HK")
@@ -144,9 +157,7 @@ def test_classify_via_ai_returns_none_on_ai_failure(monkeypatch):
 
 def test_original_cache_file_unchanged():
     # Sanity guard: tests must not have overwritten the real data/hk_stock_cache.json
-    real = json.loads(HK_STOCK_CACHE_FILE.read_text(encoding="utf-8"))
-    assert "0941.HK" in real
-    assert real["0941.HK"]["is_red_chip"] is True
+    assert HK_STOCK_CACHE_FILE.read_bytes() == _ORIGINAL_CACHE_BYTES
 
 
 if __name__ == "__main__":

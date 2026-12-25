@@ -6,18 +6,26 @@ Run with: pytest -m production
 Skip with: pytest -m 'not production'
 """
 
+from pathlib import Path
+
 import pytest
 from datetime import date
 from decimal import Decimal
 from sqlmodel import Session, select
 
 from backend.db import get_engine
+from backend.db.base import ROOT_PATH
 from backend.db.models import Benchmark, BenchmarkPrice
 
 
 @pytest.mark.production
 class TestBenchmarkPrices:
     """Test cases for benchmark prices in production database"""
+
+    @pytest.fixture(autouse=True)
+    def _require_production_db(self):
+        if not (Path(ROOT_PATH) / "portfolio.db").exists():
+            pytest.skip("Production database not found")
 
     @pytest.mark.parametrize(
         "symbol,expected_price",

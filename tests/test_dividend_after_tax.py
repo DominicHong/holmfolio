@@ -7,10 +7,21 @@ Run with: python -m pytest tests/test_dividend_after_tax.py -v -s
 import pytest
 from datetime import date
 
-from backend.data_source import THSDataSource
+from backend.data_source import THSDataSource, ths_source
+
+
+def test_empty_symbols():
+    """Empty symbol lists need no SDK/network and return an empty list."""
+    results = ths_source.get_dividend_after_tax_past_year(
+        symbols=[],
+        as_of_date=date(2026, 4, 11),
+        hkd_cny_rate=0.8815,
+    )
+    assert results == []
 
 
 @pytest.mark.production
+@pytest.mark.requires_sdk
 class TestDividendAfterTaxRealData:
     """Test dividend after tax calculation with real THS API data."""
 
@@ -78,16 +89,6 @@ class TestDividendAfterTaxRealData:
                 f"{symbol}: expected {expected_val}, got {actual}, "
                 f"diff = {actual - expected_val}"
             )
-
-    def test_empty_symbols(self, ths_data_source):
-        """Test with empty symbols list."""
-        results = ths_data_source.get_dividend_after_tax_past_year(
-            symbols=[],
-            as_of_date=date(2026, 4, 11),
-            hkd_cny_rate=0.8815,
-        )
-        assert results == []
-
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])

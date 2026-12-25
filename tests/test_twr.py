@@ -2,7 +2,7 @@
 import csv
 import pytest
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from sqlmodel import Session, select
 from backend.db.models import (
@@ -89,7 +89,7 @@ def test_data_with_sample_transactions(test_db: Session):
         )
         test_db.add(price_obj)
     
-    csv_path = Path(__file__).parent.parent / "tests" / "transactions_data.csv"
+    csv_path = Path(__file__).parent / "transactions_data.csv"
     
     with open(csv_path, 'r', encoding='utf-8') as csvfile:
         reader = csv.DictReader(csvfile)
@@ -160,7 +160,7 @@ class TestTimeWeightedReturn:
         assert isinstance(result["daily_returns"], list)
         
         # Validate basic relationships
-        assert len(result["daily_returns"]) >= 0
+        assert len(result["daily_returns"]) == (end_date - start_date).days
         
         # Data integrity: beginning and ending NAV must be non-negative
         assert result["beginning_nav"] >= 0
@@ -208,9 +208,6 @@ class TestTimeWeightedReturn:
         )
 
         nav_history = result["nav_history"]
-        dates_history = result["dates"]
-        if dates_history and isinstance(dates_history[0], list):
-            dates_history = dates_history[0]
 
         # daily_returns always has one fewer entry than nav_history: the first
         # valuation date has no prior day to compare against.
@@ -247,7 +244,6 @@ class TestTimeWeightedReturn:
         
     def test_twr_with_missing_prices(self, test_data_with_sample_transactions):
         """Test TWR calculation when some prices are missing for a holding"""
-        from sqlmodel import select as _select
         data = test_data_with_sample_transactions
         service = data["service"]
         portfolio = data["portfolio"]
@@ -255,7 +251,7 @@ class TestTimeWeightedReturn:
         test_db = service.session
 
         # Delete a mid-period price for 600036.SH so the holding has a gap.
-        stmt = _select(Price).where(
+        stmt = select(Price).where(
             Price.asset_id == assets["600036.SH"].id,
             Price.price_date == date(2025, 2, 10),
         )
@@ -275,86 +271,3 @@ class TestTimeWeightedReturn:
         assert isinstance(result["twr"], float)
         assert result["beginning_nav"] >= 0
         assert result["ending_nav"] >= 0
-
-    def test_twr_output_csv(self, test_data_with_sample_transactions):
-        """Test TWR calculation and output daily returns, shares history, nav history, and dates history to CSV"""
-        import json
-        
-        data = test_data_with_sample_transactions
-        service = data["service"]
-        portfolio = data["portfolio"]
-        
-        start_date = date(2025, 1, 1)
-        end_date = date(2025, 3, 10)
-        
-        result = service.twr(
-            portfolio.id, start_date, end_date
-        )
-        
-        # Ensure we have the required data
-        assert isinstance(result, dict)
-        assert "daily_returns" in result
-        
-        # Create output directory if it doesn't exist
-        output_dir = Path(__file__).parent / "output"
-        output_dir.mkdir(exist_ok=True)
-        
-        # Output CSV file path
-        csv_path = output_dir / f"twr_analysis_{start_date}_to_{end_date}.csv"
-        
-        # Get the daily returns and related data
-        daily_returns = result.get("daily_returns", [])
-        nav_history = result.get("nav_history", [])
-        shares_history = result.get("shares_history", [])
-        dates_history = result.get("dates", [])
-        if dates_history and isinstance(dates_history[0], list):
-            dates_history = dates_history[0]  # Handle nested list structure
-        
-        # Write CSV file
-        with open(csv_path, 'w', newline='', encoding='utf-8') as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(["date", "daily_return", "nav", "shares", "v_today"])
-            
-            # Write data rows
-            for i, date_obj in enumerate(dates_history):
-                row = [date_obj.strftime("%Y-%m-%d") if hasattr(date_obj, 'strftime') else str(date_obj)]
-                
-                # Add daily return
-                if i < len(daily_returns):
-                    row.append(f"{daily_returns[i]:.6f}")
-                else:
-                    row.append("")
-                
-                # Add NAV
-                if i < len(nav_history):
-                    row.append(f"{nav_history[i]:.6f}")
-                else:
-                    row.append("")
-                
-                # Add shares and market values
-                if i < len(shares_history):
-                    row.append(f"{shares_history[i]:.2f}")
-                    row.append(f"{nav_history[i] * shares_history[i]:.2f}")
-                else:
-                    row.append("")
-                    row.append("")
-
-                
-                writer.writerow(row)
-        
-        # Also output raw JSON data for debugging
-        json_path = output_dir / "twr_raw_data.json"
-        with open(json_path, 'w', encoding='utf-8') as jsonfile:
-            json.dump(result, jsonfile, indent=2, default=str)
-        
-        print(f"TWR analysis CSV file created: {csv_path}")
-        print(f"Raw data JSON file created: {json_path}")
-        
-        # Basic assertions to ensure test passes
-        assert csv_path.exists()
-        assert json_path.exists()
-        
-        # Verify CSV has content
-        with open(csv_path, 'r', encoding='utf-8') as csvfile:
-            lines = csvfile.readlines()
-            assert len(lines) > 1  # Header + at least one data row

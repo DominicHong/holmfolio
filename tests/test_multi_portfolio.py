@@ -184,115 +184,63 @@ def test_portfolio_summary_snapshot_and_combined_holdings(test_db, multi_portfol
     assert allocation["gold"] == pytest.approx(47600 / 160852.30)
 
 
-def test_summary_endpoint_route_and_payload(test_db, multi_portfolio_data):
-    from fastapi.testclient import TestClient
-
-    from backend.db import get_session
-    from backend.main import app
-
-    def override_get_session():
-        yield test_db
-
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        response = client.get(
-            "/api/v1/portfolios/summary",
-            params={"as_of_date": multi_portfolio_data["end_date"].isoformat()},
-        )
-        assert response.status_code == 200
-        payload = response.json()
-        assert payload["portfolio_count"] == 2
-        assert payload["primary_currency"]["code"] == "CNY"
-        assert len(payload["portfolios"]) == 2
-        assert len(payload["combined_holdings"]) == 2
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+def test_summary_endpoint_route_and_payload(test_db, multi_portfolio_data, api_client):
+    response = api_client.get(
+        "/api/v1/portfolios/summary",
+        params={"as_of_date": multi_portfolio_data["end_date"].isoformat()},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["portfolio_count"] == 2
+    assert payload["primary_currency"]["code"] == "CNY"
+    assert len(payload["portfolios"]) == 2
+    assert len(payload["combined_holdings"]) == 2
 
 
-def test_create_portfolio_defaults_to_primary_currency(test_db):
-    from fastapi.testclient import TestClient
-
-    from backend.db import get_session
-    from backend.main import app
-
-    def override_get_session():
-        yield test_db
-
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        response = client.post(
-            "/api/v1/portfolios/",
-            json={"name": "New Portfolio", "description": "created in test"},
-        )
-        assert response.status_code == 200
-        payload = response.json()
-        assert payload["name"] == "New Portfolio"
-        assert payload["base_currency_id"] == test_db._test_cny.id
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+def test_create_portfolio_defaults_to_primary_currency(test_db, api_client):
+    response = api_client.post(
+        "/api/v1/portfolios/",
+        json={"name": "New Portfolio", "description": "created in test"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["name"] == "New Portfolio"
+    assert payload["base_currency_id"] == test_db._test_cny.id
 
 
-def test_update_portfolio(test_db):
-    from fastapi.testclient import TestClient
-
-    from backend.db import get_session
-    from backend.main import app
-
+def test_update_portfolio(test_db, api_client):
     portfolio = test_db._test_portfolio
 
-    def override_get_session():
-        yield test_db
-
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        response = client.put(
-            f"/api/v1/portfolios/{portfolio.id}",
-            json={"name": "Renamed", "description": "updated"},
-        )
-        assert response.status_code == 200
-        assert response.json()["name"] == "Renamed"
-        assert response.json()["description"] == "updated"
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+    response = api_client.put(
+        f"/api/v1/portfolios/{portfolio.id}",
+        json={"name": "Renamed", "description": "updated"},
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed"
+    assert response.json()["description"] == "updated"
 
 
 def test_delete_portfolio_removes_positions_and_transactions(
-    test_db, multi_portfolio_data
+    test_db, multi_portfolio_data, api_client
 ):
-    from fastapi.testclient import TestClient
-
-    from backend.db import get_session
-    from backend.main import app
-
     second = multi_portfolio_data["second"]
 
-    def override_get_session():
-        yield test_db
+    response = api_client.delete(f"/api/v1/portfolios/{second.id}")
+    assert response.status_code == 200
 
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        response = client.delete(f"/api/v1/portfolios/{second.id}")
-        assert response.status_code == 200
-
-        assert test_db.get(Portfolio, second.id) is None
-        assert (
-            test_db.exec(
-                select(Position).where(Position.portfolio_id == second.id)
-            ).first()
-            is None
-        )
-        assert (
-            test_db.exec(
-                select(Transaction).where(Transaction.portfolio_id == second.id)
-            ).first()
-            is None
-        )
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+    assert test_db.get(Portfolio, second.id) is None
+    assert (
+        test_db.exec(
+            select(Position).where(Position.portfolio_id == second.id)
+        ).first()
+        is None
+    )
+    assert (
+        test_db.exec(
+            select(Transaction).where(Transaction.portfolio_id == second.id)
+        ).first()
+        is None
+    )
 
 
 def test_recalculate_removes_positions_before_moved_first_transaction(
@@ -418,22 +366,9 @@ def test_recalculate_with_no_transactions_clears_positions(
     assert positions == []
 
 
-def test_cannot_delete_last_portfolio(test_db):
-    from fastapi.testclient import TestClient
-
-    from backend.db import get_session
-    from backend.main import app
-
+def test_cannot_delete_last_portfolio(test_db, api_client):
     portfolio = test_db._test_portfolio
 
-    def override_get_session():
-        yield test_db
-
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        response = client.delete(f"/api/v1/portfolios/{portfolio.id}")
-        assert response.status_code == 400
-        assert test_db.get(Portfolio, portfolio.id) is not None
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+    response = api_client.delete(f"/api/v1/portfolios/{portfolio.id}")
+    assert response.status_code == 400
+    assert test_db.get(Portfolio, portfolio.id) is not None

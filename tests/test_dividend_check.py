@@ -13,6 +13,12 @@ from backend.db.models import Asset, Transaction
 from backend.services.dividend_check import DividendCheckService
 
 
+@pytest.fixture(autouse=True)
+def _fresh_fund_cache(monkeypatch):
+    """Isolate the module-level fund dividend year cache per test."""
+    monkeypatch.setattr(akshare_source, "_fund_dividends_by_year", {})
+
+
 def add_txn(
     session,
     portfolio,
@@ -345,24 +351,28 @@ class TestCheckMissingDividends:
         asset = test_db._test_assets["510300.SH"]
         add_txn(test_db, portfolio, asset, date(2025, 6, 1), "buy", quantity=10000, amount=400000)
 
-        monkeypatch.setattr(
-            akshare_source,
-            "get_dividend_history",
-            fake_history(
-                [
-                    {
-                        "record_date": date(2025, 11, 27),
-                        "received_date": date(2025, 11, 28),
-                        "per_share": "0.052",
-                        "scheme": "CSI 300 ETF 分红",
-                    }
-                ]
-            ),
+        seen = {}
+        base_fake = fake_history(
+            [
+                {
+                    "record_date": date(2025, 11, 27),
+                    "received_date": date(2025, 11, 28),
+                    "per_share": "0.052",
+                    "scheme": "CSI 300 ETF 分红",
+                }
+            ]
         )
+
+        def fake(symbol, asset_type=None, start_year=None):
+            seen["asset_type"] = asset_type
+            return base_fake(symbol, asset_type, start_year)
+
+        monkeypatch.setattr(akshare_source, "get_dividend_history", fake)
 
         with DividendCheckService(test_db) as service:
             result = service.check_missing_dividends(portfolio.id)
 
+        assert seen["asset_type"] == "etf"
         assert len(result["missing"]) == 1
         item = result["missing"][0]
         assert item["symbol"] == "510300.SH"
@@ -455,7 +465,6 @@ class TestHkDataSource:
         assert akshare_source.get_dividend_history("2800.HK", "etf") == []
 
     def test_fund_dividend_history_parsed_from_fund_fh_em(self, monkeypatch):
-        akshare_source._fund_dividends_by_year.clear()
         fake_year_data = {
             "2024": pd.DataFrame(
                 {
@@ -491,7 +500,6 @@ class TestHkDataSource:
         assert events[1]["received_date"] == date(2026, 6, 30)
 
     def test_fund_dividends_by_year_shared_across_calls(self, monkeypatch):
-        akshare_source._fund_dividends_by_year.clear()
         calls: list[str] = []
 
         def _fake_fh(year):
@@ -512,7 +520,10 @@ class TestHkDataSource:
         akshare_source.get_dividend_history("510900.SH", "etf", 2025)
         akshare_source.get_dividend_history("510050.SH", "etf", 2024)
 
-        assert sorted(calls) == ["2024", "2025", "2026"]
+        expected_years = sorted(
+            str(year) for year in range(2024, date.today().year + 1)
+        )
+        assert sorted(calls) == expected_years
 
     def test_a_share_history_parsed_from_ths_dataframe(self, monkeypatch):
         fake_df = pd.DataFrame(

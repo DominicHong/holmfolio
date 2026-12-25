@@ -19,7 +19,6 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-import backend.data_source as ds
 from backend.data_source import ths_source
 
 
@@ -36,14 +35,16 @@ def _mk_result(value):
 
 
 def _run_ttm(symbol, as_of_date, values):
-    """Call _get_ttm_net_income with THS_BD mocked to return ``values``.
+    """Call _get_ttm_net_income with the THS_BD wrapper mocked to return ``values``.
+
+    Patches ``ths_source._query_basic_data`` (which wraps THS_BD).
 
     ``values`` maps report dates (YYYYMMDD) to ni_attr_to_cs values; any
     other report date returns None (no data).
     """
     with patch.object(
-        ds,
-        "THS_BD",
+        ths_source,
+        "_query_basic_data",
         side_effect=lambda sym, indicator, params: _mk_result(
             values.get(params.split(",")[0], None)
         ),
@@ -107,6 +108,11 @@ def test_missing_same_period_falls_back_to_latest():
     # fall back to C(latest) when it is positive.
     values = {"20260630": 100.0}
     assert _run_ttm("3818.HK", date(2026, 8, 19), values) == pytest.approx(100.0)
+
+
+def test_missing_same_period_with_negative_latest_returns_zero():
+    values = {"20260630": -100.0}
+    assert _run_ttm("3818.HK", date(2026, 8, 19), values) == 0.0
 
 
 def test_no_published_data_returns_zero():

@@ -89,8 +89,9 @@ def test_shifts_back_when_semi_annual_report_not_published(symbol):
 
 def test_no_shift_when_data_readable_even_if_zero_dividend():
     # Data readable before the deadline (even 0.0 dividend) = report published
-    dates, _ = _resolve("600036.SH", date(2026, 8, 4), probe_result=0.0)
+    dates, mock_probe = _resolve("600036.SH", date(2026, 8, 4), probe_result=0.0)
     assert dates == ["20260630", "20260331", "20251231", "20250930"]
+    mock_probe.assert_called_once_with("600036.SH", "20260630")
 
 
 def test_no_shift_after_deadline_without_probe():

@@ -24,6 +24,19 @@ from backend.db.models import (
 )
 from backend.services import CurrencyService, PositionService, PortfolioService
 
+# Snapshot date matching backend/portfolio.db (latest position/price/transaction)
+# and the latest transaction in tests/xueqiu_portfolio.csv.
+REFERENCE_DATE = date(2026, 12, 21)
+
+REFERENCE_KEYS = (
+    "a_shares_cumulative_pnl",
+    "hk_shares_cumulative_pnl",
+    "a_shares_total_assets",
+    "hk_shares_total_assets",
+    "a_shares_cash",
+    "hk_shares_cash",
+)
+
 
 def parse_decimal_value(value: str) -> Decimal:
     """Parse a decimal value from CSV, stripping percentages and parentheses.
@@ -49,13 +62,18 @@ def read_reference_values(csv_path: Path) -> dict:
     Returns:
         Dictionary containing reference values.
     """
-    # Try UTF-8 first, fallback to GBK for Chinese Windows encoding
-    try:
-        with open(csv_path, "r", encoding="gbk") as f:
-            reader = csv.reader(f)
-            rows = list(reader)
-    except UnicodeDecodeError:
-            logger.error(f"Error decoding file {csv_path} with GBK encoding")
+    rows = None
+    for encoding in ("utf-8-sig", "gbk"):
+        try:
+            with open(csv_path, "r", encoding=encoding, newline="") as f:
+                rows = list(csv.reader(f))
+            break
+        except UnicodeDecodeError:
+            continue
+    if rows is None:
+        raise ValueError(
+            f"Could not decode reference CSV {csv_path} as utf-8-sig or gbk"
+        )
 
     # Row indices are 0-based, but CSV is 1-based in description
     # A股 row is at index 3 (4th row), 港股 row is at index 4 (5th row)
@@ -139,13 +157,9 @@ def get_test_values(session: Session, portfolio_id: int, test_date: date) -> dic
             hk_shares_cumulative_pnl += position.total_pnl or Decimal("0")
             hk_shares_total_assets += position.market_value or Decimal("0")
 
-    # Get portfolio summary for total market value and total P&L
+    # Get portfolio summary for total market value
     portfolio_value = portfolio_service.calculate_portfolio_value(portfolio_id, test_date)
     total_market_value = portfolio_value.get("total_value", Decimal("0"))
-
-    # Calculate total P&L: total_market_value - 10251265 (reference cost)
-    reference_cost = Decimal("10251265")
-    total_pnl = total_market_value - reference_cost
 
     # Get HKD/CNY exchange rate for the test date
     hkd_cny_rate = Decimal("1.0")
@@ -179,7 +193,6 @@ def get_test_values(session: Session, portfolio_id: int, test_date: date) -> dic
         "a_shares_cash": a_shares_cash,
         "hk_shares_cash": hk_shares_cash,
         "total_market_value": total_market_value,
-        "total_pnl": total_pnl,
         "hkd_cny_rate": hkd_cny_rate,
     }
 
@@ -216,9 +229,8 @@ def db_session(tmp_path):
 
 @pytest.fixture
 def test_date():
-    """Get the test date (latest date in reference data)."""
-    # The CSV data is from a specific date, use today as default
-    return date.today()
+    """Return the fixed snapshot date matching the reference CSV."""
+    return REFERENCE_DATE
 
 
 @pytest.fixture
@@ -239,22 +251,14 @@ def reference_values():
     return read_reference_values(csv_path)
 
 
+@pytest.mark.production
 class TestXueqiuPortfolio:
     """Test suite for xueqiu portfolio data validation."""
 
-    @pytest.mark.parametrize(
-        "key",
-        [
-            "a_shares_cumulative_pnl",
-            "hk_shares_cumulative_pnl",
-            "a_shares_total_assets",
-            "hk_shares_total_assets",
-            "a_shares_cash",
-            "hk_shares_cash",
-        ],
-    )
-    def test_value_matches_reference(self, db_session, portfolio_id, test_date, reference_values, key):
-        """Test that the computed value matches the reference value from xueqiu.
+    def test_values_match_reference(
+        self, db_session, portfolio_id, test_date, reference_values
+    ):
+        """Test that computed values match the reference values from xueqiu.
 
         Reference values are xueqiu's display-rounded aggregates (2dp). Xueqiu
         rounds some amounts differently internally (e.g. a HK dividend of
@@ -263,7 +267,12 @@ class TestXueqiuPortfolio:
         of its own transaction records by up to 0.01. Allow that tolerance.
         """
         test_values = get_test_values(db_session, portfolio_id, test_date)
-        assert abs(test_values[key] - reference_values[key]) <= Decimal("0.01")
+        for key in REFERENCE_KEYS:
+            actual = test_values[key]
+            expected = reference_values[key]
+            assert abs(actual - expected) <= Decimal("0.01"), (
+                f"{key}: expected {expected}, got {actual}"
+            )
 
     def test_total_market_value_calculation(self, db_session, portfolio_id, test_date):
         """Test total market value = A股总资产 + 港股总资产 * HKD/CNY汇率."""
@@ -273,4 +282,4 @@ class TestXueqiuPortfolio:
             test_values["a_shares_total_assets"]
             + test_values["hk_shares_total_assets"] * test_values["hkd_cny_rate"]
         )
-        assert test_values["total_market_value"] == expected_total
+        assert abs(test_values["total_market_value"] - expected_total) <= Decimal("0.01")

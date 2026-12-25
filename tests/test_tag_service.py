@@ -11,60 +11,48 @@ from backend.db.models import (
 from backend.services import TagService
 
 
-def setup_default_tags(session: Session | None = None):
-    """Setup default tag categories and common tags.
+def setup_default_tags(session: Session) -> None:
+    """Setup default tag categories and common tags in the given session."""
+    service = TagService(session)
 
-    Args:
-        session: Optional session to use. If not provided, creates a new session.
-    """
-    service = TagService(session) if session else None
+    # Create categories
+    categories = [
+        ("行业", "Industry classification"),
+        ("地域", "Geographic region"),
+        ("资产类型", "Asset type allocation (Bond, Equity, etc.)"),
+        ("风格", "Investment style (价值, 成长, 红利等)"),
+    ]
 
-    try:
-        if service is None:
-            service = TagService()
+    for name, desc in categories:
+        existing = service.get_category_by_name(name)
+        if not existing:
+            service.create_category(name, desc)
 
-        # Create categories
-        categories = [
-            ("行业", "Industry classification"),
-            ("地域", "Geographic region"),
-            ("资产类型", "Asset type allocation (Bond, Equity, etc.)"),
-            ("风格", "Investment style (价值, 成长, 红利等)"),
-        ]
+    # Create common tags
+    common_tags = [
+        # 行业
+        ("银行", "行业"),
+        ("科技", "行业"),
+        ("消费", "行业"),
+        ("医药", "行业"),
+        ("能源", "行业"),
+        # 地域
+        ("国内", "地域"),
+        ("国外", "地域"),
+        ("香港", "地域"),
+        ("美国", "地域"),
+        # 资产类型
+        ("Bond", "资产类型"),
+        ("Equity", "资产类型"),
+        ("Cash", "资产类型"),
+        # 风格
+        ("红利股", "风格"),
+        ("成长股", "风格"),
+        ("价值股", "风格"),
+    ]
 
-        for name, desc in categories:
-            existing = service.get_category_by_name(name)
-            if not existing:
-                service.create_category(name, desc)
-
-        # Create common tags
-        common_tags = [
-            # 行业
-            ("银行", "行业"),
-            ("科技", "行业"),
-            ("消费", "行业"),
-            ("医药", "行业"),
-            ("能源", "行业"),
-            # 地域
-            ("国内", "地域"),
-            ("国外", "地域"),
-            ("香港", "地域"),
-            ("美国", "地域"),
-            # 资产类型
-            ("Bond", "资产类型"),
-            ("Equity", "资产类型"),
-            ("Cash", "资产类型"),
-            # 风格
-            ("红利股", "风格"),
-            ("成长股", "风格"),
-            ("价值股", "风格"),
-        ]
-
-        for tag_name, category_name in common_tags:
-            service.get_or_create_tag(tag_name, category_name)
-
-    finally:
-        if session is None and service is not None:
-            service.session.close()
+    for tag_name, category_name in common_tags:
+        service.get_or_create_tag(tag_name, category_name)
 
 
 class TestTagCategory:

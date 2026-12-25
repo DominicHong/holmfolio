@@ -5,67 +5,13 @@ import numpy as np
 from decimal import Decimal
 from datetime import date, timedelta
 
-from backend.db.models import (
-    Position, Tag, TagCategory, AssetTag
-)
+from backend.db.models import TagCategory, AssetTag
 from backend.services.portfolio import PortfolioService
-
-
-# Helper to build a price series with given decimal returns (e.g. 10 = +10%).
-def _build_price_series(
-    initial: Decimal, returns: list[Decimal], num_days: int,
-) -> list[Decimal]:
-    prices = [initial]
-    for i in range(1, num_days):
-        r = returns[(i - 1) % len(returns)]
-        prices.append(prices[-1] * (Decimal("100") + r) / Decimal("100"))
-    return prices
+from tests.helpers import add_position, add_positions_from_series, build_price_series
 
 
 class TestTagCorrelation:
     """Test tag-based portfolio correlation matrix."""
-
-    @pytest.fixture
-    def setup_tags(self, test_db):
-        """Setup tag category and tags."""
-        category = TagCategory(name="行业", description="Industry")
-        test_db.add(category)
-        test_db.flush()
-
-        tags = [
-            Tag(name="科技", category_id=category.id),
-            Tag(name="银行", category_id=category.id),
-            Tag(name="消费", category_id=category.id),
-        ]
-        for t in tags:
-            test_db.add(t)
-        test_db.commit()
-
-        return {"category": category, "tags": {t.name: t for t in tags}}
-
-    # -- helpers ---------------------------------------------------------------
-
-    @staticmethod
-    def _add_position(test_db, portfolio_id, asset_id, d, quantity, price):
-        """Add a position with consistent market_value = quantity × price."""
-        q = Decimal(str(quantity))
-        p = Decimal(str(price))
-        test_db.add(Position(
-            portfolio_id=portfolio_id, asset_id=asset_id, position_date=d,
-            quantity=q, average_cost=p,
-            current_price=p, market_value=q * p, total_pnl=Decimal("0"),
-        ))
-
-    @staticmethod
-    def _add_positions_from_series(
-        test_db, portfolio_id, asset_id, base_date, prices, quantity=100,
-    ):
-        """Add one position per day following *prices* (length = num_days)."""
-        for i, p in enumerate(prices):
-            TestTagCorrelation._add_position(
-                test_db, portfolio_id, asset_id,
-                base_date + timedelta(days=i), quantity, p,
-            )
 
     # -- tests -----------------------------------------------------------------
 
@@ -105,10 +51,10 @@ class TestTagCorrelation:
         returns = [Decimal("10"), Decimal("-5"), Decimal("8"), Decimal("-3"), Decimal("12"), Decimal("-7")]
         base_date = date(2024, 1, 1)
         num_days = 30
-        prices = _build_price_series(Decimal("100"), returns, num_days)
+        prices = build_price_series(Decimal("100"), returns, num_days)
 
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, prices)
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -141,13 +87,13 @@ class TestTagCorrelation:
         base_date = date(2024, 1, 1)
         num_days = 30
 
-        tech_prices = _build_price_series(Decimal("100"), returns, num_days)
+        tech_prices = build_price_series(Decimal("100"), returns, num_days)
         # Bank moves in exactly the opposite direction
-        neg_returns = [Decimal(str(-int(r))) for r in returns]
-        bank_prices = _build_price_series(Decimal("100"), neg_returns, num_days)
+        neg_returns = [-r for r in returns]
+        bank_prices = build_price_series(Decimal("100"), neg_returns, num_days)
 
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech_prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -175,9 +121,9 @@ class TestTagCorrelation:
 
         base_date = date(2024, 1, 1)
         num_days = 10  # < 20
-        prices = _build_price_series(Decimal("100"), [Decimal("2"), Decimal("-1")], num_days)
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), [Decimal("2"), Decimal("-1")], num_days)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, prices)
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -191,39 +137,37 @@ class TestTagCorrelation:
         assert set(result["insufficient_data_tags"]) == {"科技", "银行"}
         assert "20+ data points" in result["message"]
 
-    def test_multi_currency_conversion(self, test_db, setup_tags, setup_assets, setup_exchange_rates):
-        """HKD asset position converted to CNY for weight computation."""
+    def test_multi_currency_weights_use_converted_market_value(
+        self, test_db, setup_tags, setup_assets, setup_exchange_rates
+    ):
+        """HKD positions are converted to CNY before tag weights are computed."""
         portfolio = test_db._test_portfolio
         tag_data = setup_tags
         assets = setup_assets
         tech_tag = tag_data["tags"]["科技"]
-        bank_tag = tag_data["tags"]["银行"]
 
-        # TECH1 is CNY, BANK2 is HKD
+        # TECH1 (CNY) and BANK2 (HKD) share one tag, so FX affects the weight.
         test_db.add(AssetTag(asset_id=assets["TECH1"].id, tag_id=tech_tag.id, weight=Decimal("100")))
-        test_db.add(AssetTag(asset_id=assets["BANK2"].id, tag_id=bank_tag.id, weight=Decimal("100")))
+        test_db.add(AssetTag(asset_id=assets["BANK2"].id, tag_id=tech_tag.id, weight=Decimal("100")))
         test_db.commit()
 
         base_date = date(2024, 1, 1)
-        num_days = 30
-        returns = [Decimal("3"), Decimal("-2"), Decimal("5"), Decimal("-1")]
-        prices = _build_price_series(Decimal("100"), returns, num_days)
-
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
-        # BANK2 (HKD): same price series, but currency conversion applies to weights
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK2"].id, base_date, prices)
+        add_position(test_db, portfolio.id, assets["TECH1"].id, base_date, 100, 100)
+        add_position(test_db, portfolio.id, assets["BANK2"].id, base_date, 100, 100)
+        add_position(test_db, portfolio.id, assets["TECH1"].id, date(2024, 1, 2), 100, 110)
+        add_position(test_db, portfolio.id, assets["BANK2"].id, date(2024, 1, 2), 100, 100)
         test_db.commit()
 
         service = PortfolioService(test_db)
-        result = service.calculate_tag_correlation(
-            portfolio.id, base_date, base_date + timedelta(days=num_days - 1),
-            tag_data["category"].id,
+        tag_returns = service.get_tag_daily_returns(
+            portfolio.id, base_date, date(2024, 1, 2), tag_data["category"].id
         )
 
-        # Both tags have identical price return series → correlation = 1.0
-        assert len(result["tags"]) == 2
-        matrix = np.array(result["correlation_matrix"])
-        assert matrix[0, 1] == pytest.approx(1.0, abs=1e-9)
+        assert tag_returns["return_dates"][0] == date(2024, 1, 2)
+        # Weights: TECH1 10,000 CNY vs BANK2 10,000 HKD * 0.92 = 9,200 CNY.
+        expected = (10_000 / 19_200) * 0.10
+        actual = tag_returns["tag_calendar_returns"]["科技"][0]
+        assert actual == pytest.approx(expected, abs=1e-12)
 
     def test_tag_weights_applied(self, test_db, setup_tags, setup_assets):
         """AssetTag weights affect tag returns through market-value weighting."""
@@ -245,16 +189,25 @@ class TestTagCorrelation:
         # TECH1 rises, TECH2 falls → tech tag return = 0.7*r1 + 0.3*r2
         r1 = [Decimal("5"), Decimal("-2")]
         r2 = [Decimal("-3"), Decimal("1")]
-        tech1_prices = _build_price_series(Decimal("100"), r1, num_days)
-        tech2_prices = _build_price_series(Decimal("100"), r2, num_days)
-        bank_prices = _build_price_series(Decimal("100"), r1, num_days)  # same as TECH1
+        tech1_prices = build_price_series(Decimal("100"), r1, num_days)
+        tech2_prices = build_price_series(Decimal("100"), r2, num_days)
+        bank_prices = build_price_series(Decimal("100"), r1, num_days)  # same as TECH1
 
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech1_prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH2"].id, base_date, tech2_prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech1_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH2"].id, base_date, tech2_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
         test_db.commit()
 
         service = PortfolioService(test_db)
+        tag_returns = service.get_tag_daily_returns(
+            portfolio.id, base_date, base_date + timedelta(days=29),
+            tag_data["category"].id,
+        )
+        # Weights are equal market values * 70/30; first-day tag return must
+        # equal 0.7 * (+5%) + 0.3 * (-3%).
+        first_tech_return = tag_returns["tag_calendar_returns"]["科技"][0]
+        assert first_tech_return == pytest.approx(0.7 * 0.05 + 0.3 * (-0.03))
+
         result = service.calculate_tag_correlation(
             portfolio.id, base_date, base_date + timedelta(days=num_days - 1),
             tag_data["category"].id,
@@ -262,9 +215,10 @@ class TestTagCorrelation:
 
         assert len(result["tags"]) == 2
         assert result["data_points"] >= 20
-        # Not perfectly correlated because tech has mixed returns
         matrix = np.array(result["correlation_matrix"])
-        assert -1.0 <= matrix[0, 1] <= 1.0
+        assert matrix[0, 0] == pytest.approx(1.0)
+        assert matrix[1, 1] == pytest.approx(1.0)
+        assert matrix[0, 1] == pytest.approx(matrix[1, 0])
 
     def test_overlapping_assets_between_tags(self, test_db, setup_tags, setup_assets):
         """An asset in multiple tags gives both tags the same price returns."""
@@ -282,8 +236,8 @@ class TestTagCorrelation:
         base_date = date(2024, 1, 1)
         num_days = 30
         returns = [Decimal("4"), Decimal("-3"), Decimal("6"), Decimal("-2")]
-        prices = _build_price_series(Decimal("100"), returns, num_days)
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        prices = build_price_series(Decimal("100"), returns, num_days)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -313,15 +267,15 @@ class TestTagCorrelation:
         base_date = date(2024, 1, 1)
         num_days = 30
         returns = [Decimal("5"), Decimal("-3"), Decimal("7"), Decimal("-1")]
-        prices = _build_price_series(Decimal("100"), returns, num_days)
+        prices = build_price_series(Decimal("100"), returns, num_days)
 
         for i in range(num_days):
             d = base_date + timedelta(days=i)
             # Tech has data every day
-            self._add_position(test_db, portfolio.id, assets["TECH1"].id, d, 100, prices[i])
+            add_position(test_db, portfolio.id, assets["TECH1"].id, d, 100, prices[i])
             # Bank has data only on even indices (0, 2, 4, ...)
             if i % 2 == 0:
-                self._add_position(test_db, portfolio.id, assets["BANK1"].id, d, 100, prices[i])
+                add_position(test_db, portfolio.id, assets["BANK1"].id, d, 100, prices[i])
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -357,13 +311,13 @@ class TestTagCorrelation:
         num_days = 30
 
         returns = [Decimal("5"), Decimal("-3"), Decimal("7"), Decimal("-2")]
-        tech_prices = _build_price_series(Decimal("100"), returns, num_days)
+        tech_prices = build_price_series(Decimal("100"), returns, num_days)
         bank_prices = [Decimal("100")] * 10
         for i in range(10, num_days):
             bank_prices.append(bank_prices[-1] * tech_prices[i] / tech_prices[i - 1])
 
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech_prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, tech_prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, bank_prices)
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -402,15 +356,15 @@ class TestTagCorrelation:
         base_date = date(2024, 1, 1)
         num_days = 30
         returns = [Decimal("5"), Decimal("-3"), Decimal("7"), Decimal("-2")]
-        prices = _build_price_series(Decimal("100"), returns, num_days)
+        prices = build_price_series(Decimal("100"), returns, num_days)
 
         # Full series for tech and bank
-        self._add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
-        self._add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, prices)
+        add_positions_from_series(test_db, portfolio.id, assets["TECH1"].id, base_date, prices)
+        add_positions_from_series(test_db, portfolio.id, assets["BANK1"].id, base_date, prices)
         # Only 5 days for consumer (well below the 20-point threshold)
         for i in range(5):
             d = base_date + timedelta(days=i)
-            self._add_position(test_db, portfolio.id, assets["CONS1"].id, d, 100, prices[i])
+            add_position(test_db, portfolio.id, assets["CONS1"].id, d, 100, prices[i])
         test_db.commit()
 
         service = PortfolioService(test_db)
@@ -463,12 +417,12 @@ class TestTagCorrelation:
         base_date = date(2024, 1, 1)
         num_days = 30
         returns = [Decimal("5"), Decimal("-3"), Decimal("7"), Decimal("-2")]
-        prices = _build_price_series(Decimal("100"), returns, num_days)
+        prices = build_price_series(Decimal("100"), returns, num_days)
 
         # Tech: constant quantity
         for i in range(num_days):
             d = base_date + timedelta(days=i)
-            self._add_position(test_db, portfolio.id, assets["TECH1"].id, d, 100, prices[i])
+            add_position(test_db, portfolio.id, assets["TECH1"].id, d, 100, prices[i])
 
         # Bank: quantity fluctuates (simulating buys/sells)
         bank_qty = 100
@@ -478,7 +432,7 @@ class TestTagCorrelation:
                 bank_qty = 200  # doubled position
             elif i == 20:
                 bank_qty = 50   # halved position
-            self._add_position(test_db, portfolio.id, assets["BANK1"].id, d, bank_qty, prices[i])
+            add_position(test_db, portfolio.id, assets["BANK1"].id, d, bank_qty, prices[i])
         test_db.commit()
 
         service = PortfolioService(test_db)

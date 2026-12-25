@@ -26,14 +26,6 @@ def _fake_response(content: str):
     return r
 
 
-def _mock_http():
-    """Patch the httpx.Client constructor and return (mock_client_cls, mock_http)."""
-    mock_cls = patch("backend.ai.ai_client.httpx.Client")
-    mock_client_cls = mock_cls.start()
-    mock_http = mock_client_cls.return_value
-    return mock_cls, mock_client_cls, mock_http
-
-
 def test_defaults():
     assert DEFAULT_MODEL == "deepseek-flash"
     assert DEEPSEEK_ENDPOINT == "https://api.deepseek.com/chat/completions"

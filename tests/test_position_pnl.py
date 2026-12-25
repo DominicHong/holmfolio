@@ -126,12 +126,10 @@ def test_net_invested_by_asset_includes_all_pnl_items(test_db: Session, pnl_test
     assert earlier[stock.id] == Decimal("4218")
 
 
-def test_positions_endpoint_returns_diluted_average_cost(test_db: Session, pnl_test_data):
+def test_positions_endpoint_returns_diluted_average_cost(
+    test_db: Session, pnl_test_data, api_client
+):
     """The positions API exposes diluted cost = net invested / quantity."""
-    from fastapi.testclient import TestClient
-    from backend.main import app
-    from backend.db import get_session
-
     portfolio, stock, cash, _ = pnl_test_data
     service = PositionService(test_db)
     service.compute_period_end_positions(
@@ -141,25 +139,17 @@ def test_positions_endpoint_returns_diluted_average_cost(test_db: Session, pnl_t
         save_to_db=True,
     )
 
-    def override_get_session():
-        yield test_db
+    resp = api_client.get(f"/api/v1/portfolios/{portfolio.id}/positions")
+    assert resp.status_code == 200
+    by_symbol = {p["symbol"]: p for p in resp.json()}
 
-    app.dependency_overrides[get_session] = override_get_session
-    try:
-        client = TestClient(app)
-        resp = client.get(f"/api/v1/portfolios/{portfolio.id}/positions")
-        assert resp.status_code == 200
-        by_symbol = {p["symbol"]: p for p in resp.json()}
+    stock_pos = by_symbol[stock.symbol]
+    assert stock_pos["average_cost"] == pytest.approx(100.1)
+    # 4224 net invested / 50 shares = 84.48; equals (market value - total pnl) / quantity
+    assert stock_pos["diluted_average_cost"] == pytest.approx(84.48)
+    assert (
+        stock_pos["market_value"] - stock_pos["total_pnl"]
+    ) / stock_pos["quantity"] == pytest.approx(84.48)
 
-        stock_pos = by_symbol[stock.symbol]
-        assert stock_pos["average_cost"] == pytest.approx(100.1)
-        # 4224 net invested / 50 shares = 84.48; equals (market value - total pnl) / quantity
-        assert stock_pos["diluted_average_cost"] == pytest.approx(84.48)
-        assert (
-            stock_pos["market_value"] - stock_pos["total_pnl"]
-        ) / stock_pos["quantity"] == pytest.approx(84.48)
-
-        # Cash assets do not report a diluted cost
-        assert by_symbol[cash.symbol]["diluted_average_cost"] is None
-    finally:
-        app.dependency_overrides.pop(get_session, None)
+    # Cash assets do not report a diluted cost
+    assert by_symbol[cash.symbol]["diluted_average_cost"] is None

@@ -4,10 +4,10 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
-from sqlmodel import create_engine, SQLModel, Session, select
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
 
-from backend.db.base import enable_sqlite_fk
 from backend.db.models import (
     Asset,
     AssetTag,
@@ -88,7 +88,7 @@ def test_delete_asset_blocked_by_transactions(test_db):
     )
     test_db.commit()
 
-    with pytest.raises(Exception):
+    with pytest.raises(IntegrityError):
         test_db.delete(asset)
         test_db.commit()
     test_db.rollback()
@@ -129,44 +129,26 @@ def test_delete_tag_category_detaches_tags(test_db):
     assert detached.category_id is None
 
 
-def test_database_level_ondelete_cascade():
-    """FK ON DELETE CASCADE works on a fresh database with FK pragma enabled."""
-    import tempfile
-    import os
+def test_database_level_ondelete_cascade(test_db):
+    """FK ON DELETE CASCADE works via raw SQL, bypassing ORM cascade."""
+    asset = test_db._test_assets["600036.SH"]
+    asset_id = asset.id
+    test_db.add(
+        Price(
+            asset_id=asset_id,
+            price_date=date(2024, 1, 2),
+            price=Decimal("1"),
+            price_type="historical",
+        )
+    )
+    test_db.commit()
+    price_query = select(Price).where(Price.asset_id == asset_id)
+    assert test_db.exec(price_query).first() is not None
 
-    db_fd, db_path = tempfile.mkstemp(suffix=".db")
-    try:
-        engine = create_engine(f"sqlite:///{db_path}")
-        event.listen(engine, "connect", enable_sqlite_fk)
-        SQLModel.metadata.create_all(engine)
+    test_db.connection().execute(
+        text("DELETE FROM asset WHERE id = :id"), {"id": asset_id}
+    )
+    test_db.commit()
 
-        with Session(engine) as session:
-            from backend.db.models import Currency
-
-            cny = Currency(code="CNY", name="Yuan", symbol="¥", is_primary=True)
-            session.add(cny)
-            session.flush()
-            portfolio = Portfolio(name="P", base_currency_id=cny.id)
-            session.add(portfolio)
-            session.flush()
-            asset = Asset(symbol="X", name="X", type="stock", currency_id=cny.id)
-            session.add(asset)
-            session.flush()
-            session.add(
-                Price(
-                    asset_id=asset.id,
-                    price_date=date(2024, 1, 2),
-                    price=Decimal("1"),
-                    price_type="historical",
-                )
-            )
-            session.commit()
-
-            session.delete(asset)
-            session.commit()
-
-            assert session.exec(select(Price)).first() is None
-    finally:
-        engine.dispose()
-        os.close(db_fd)
-        os.unlink(db_path)
+    assert test_db.get(Asset, asset_id) is None
+    assert test_db.exec(price_query).first() is None

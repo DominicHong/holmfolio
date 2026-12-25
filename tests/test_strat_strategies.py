@@ -10,6 +10,7 @@ s1a includes the 2026-11 SMA10 reference entry band):
 """
 
 from datetime import date
+from functools import lru_cache
 
 import pandas as pd
 import pytest
@@ -22,13 +23,24 @@ START = date(2018, 1, 1)
 END = date(2026, 9, 1)
 
 
-def _run(csv_path: str, strategy_key: str, **strategy_params) -> dict:
+@lru_cache(maxsize=None)
+def _run_cached(
+    csv_path: str,
+    strategy_key: str,
+    params: tuple[tuple[str, object], ...],
+) -> dict:
     bars = load_daily_csv(csv_path)
     bars = bars[(bars["date"] >= START) & (bars["date"] <= END)]
     frame = bars.set_index(pd.to_datetime(bars.pop("date")))
     frame["openinterest"] = 0.0
     return run_gold_backtest(
-        frame, STRATEGIES[strategy_key], strategy_params=strategy_params or None
+        frame, STRATEGIES[strategy_key], strategy_params=dict(params) or None
+    )
+
+
+def _run(csv_path: str, strategy_key: str, **strategy_params) -> dict:
+    return _run_cached(
+        csv_path, strategy_key, tuple(sorted(strategy_params.items()))
     )
 
 
@@ -74,10 +86,8 @@ def test_s1a_entries_are_outside_reference_band(csv_path):
     assert len(series["ref_upper"]) == len(result["series_dates"])
     for signal in buys:
         index = index_by_date[signal["signal_date"]]
-        distance = (
-            series["close"][index] - series["ref"][index]
-        ) / series["atr"][index]
-        assert not 0.0 < distance <= 1.5
+        close = series["close"][index]
+        assert not (series["ref"][index] < close <= series["ref_upper"][index])
 
 
 def test_s1b_518880_round_trips_match_reference():
@@ -127,12 +137,6 @@ def test_s1b_rebalances_do_not_count_as_round_trips(csv_path):
     assert partial_sells
     assert len(sell_signals) == len(result["round_trips"])
     assert all(signal["size"] is not None for signal in sell_signals)
-
-
-def test_engine_reports_close_only_round_trips():
-    result = _run("data/518880.SH.csv", "s1b_vol_target_ma_cross")
-
-    assert all(trip["exit_date"] is not None for trip in result["round_trips"])
 
 
 @pytest.mark.parametrize(

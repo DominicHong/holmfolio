@@ -65,3 +65,17 @@ def test_all_none_without_price():
     assert m["pe"] is None
     assert m["pb"] is None
     assert m["dividend_yield"] is None
+
+
+def test_exchange_rate_converts_price_for_pe_pb_only():
+    m = PortfolioService._calc_financial_metrics(
+        current_price=10.0,
+        dividend_after_tax=0.5,
+        total_shares=100.0,
+        ni_to_parent=200.0,
+        equity_to_parent=1000.0,
+        exchange_rate=0.92,
+    )
+    assert m["pe"] == pytest.approx(4.6)
+    assert m["pb"] == pytest.approx(0.92)
+    assert m["dividend_yield"] == pytest.approx(0.05)

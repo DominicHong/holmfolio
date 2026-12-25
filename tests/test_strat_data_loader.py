@@ -89,6 +89,7 @@ class FakeSource:
 def test_fetch_daily_falls_back_to_http(monkeypatch):
     sdk = FakeSource(pd.DataFrame())
     http = FakeSource(_frame(date(2024, 1, 3)))
+    monkeypatch.setattr(data_loader, "IFIND_SDK_AVAILABLE", True)
     monkeypatch.setattr(data_loader, "ths_source", sdk)
     monkeypatch.setattr(data_loader, "ifind_http_source", http)
 

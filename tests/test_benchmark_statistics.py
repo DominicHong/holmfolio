@@ -1,12 +1,11 @@
 """Tests for benchmark statistics calculation (beta and excess return)"""
 
 import pytest
-import numpy as np
 from datetime import date, timedelta
 from decimal import Decimal
 from sqlmodel import Session
 
-from backend.db.models import Benchmark, BenchmarkPrice, BenchmarkComponent, Currency, Portfolio
+from backend.db.models import Benchmark, BenchmarkPrice, BenchmarkComponent
 from backend.services.calculation import CalculationService
 
 
