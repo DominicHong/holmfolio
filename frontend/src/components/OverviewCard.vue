@@ -43,15 +43,15 @@ withDefaults(defineProps<Props>(), {
 <style scoped>
 .overview-card {
   text-align: center;
-  border: none;
-  border-radius: 16px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.1);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.2s ease;
 }
 
 .overview-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+  border-color: #d6e0ec;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .overview-card :deep(.el-card__body) {
@@ -75,8 +75,9 @@ withDefaults(defineProps<Props>(), {
 
 .card-value {
   font-size: 24px;
-  font-weight: 800;
-  color: #303133;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #1f2d3d;
   margin-bottom: 6px;
   line-height: 1.2;
   text-align: center;

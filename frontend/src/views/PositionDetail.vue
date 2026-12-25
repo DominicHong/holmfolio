@@ -267,8 +267,9 @@ const { reload: reloadPositionDetail } = usePortfolioRefresh(loadPositionDetail)
 
 .summary-card-section {
   margin-bottom: 20px;
-  border: none;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .position-summary {
@@ -319,32 +320,33 @@ const { reload: reloadPositionDetail } = usePortfolioRefresh(loadPositionDetail)
 
 .transactions-section {
   background: #ffffff;
-  border-radius: 16px;
+  border-radius: 10px;
+  border: 1px solid #e8ecf1;
   overflow: hidden;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .transactions-header {
-  padding: 20px 24px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 16px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .transactions-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
+  color: #1f2d3d;
   display: flex;
   align-items: center;
   gap: 10px;
-  letter-spacing: 0.5px;
 }
 
 .transactions-title::before {
   content: '';
-  width: 4px;
-  height: 20px;
-  background: rgba(255, 255, 255, 0.8);
+  width: 3px;
+  height: 16px;
+  background: #409eff;
   border-radius: 2px;
 }
 

@@ -120,7 +120,7 @@ function betaCellStyle({ row }: { row: { beta: number | undefined | null } }): R
   font-size: 13px;
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+  background: #f8fafc;
 }
 
 .tag-beta :deep(.el-table__body td) {

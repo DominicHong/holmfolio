@@ -1,9 +1,12 @@
 <template>
   <div class="gold">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Gold Trading</h2>
-        <el-button :icon="Refresh" circle aria-label="Refresh" @click="handleRefresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Gold Trading</h2>
+          <el-button :icon="Refresh" circle aria-label="Refresh" @click="handleRefresh" />
+        </div>
+        <p class="page-subtitle">Gold positions, trading signals and performance</p>
       </div>
       <div class="header-actions">
         <el-button
@@ -646,11 +649,14 @@ onActivated(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
 .header-actions {
   display: flex;
+  align-items: center;
   gap: 10px;
 }
 
@@ -662,8 +668,9 @@ onActivated(() => {
 .chart-card,
 .table-card {
   margin-bottom: 20px;
-  border: none;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .filter-card :deep(.el-card__body) {
@@ -683,10 +690,10 @@ onActivated(() => {
 .table-card :deep(.el-card__header) {
   display: flex;
   align-items: center;
-  height: 42px;
-  padding: 0 20px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
-  border-bottom: 1px solid #e6e6e6;
+  min-height: 48px;
+  padding: 10px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .chart-header {
@@ -718,7 +725,7 @@ onActivated(() => {
   font-size: 13px;
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+  background: #f8fafc;
 }
 
 .gold-table :deep(.el-table__body td) {

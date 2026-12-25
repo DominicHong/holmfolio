@@ -1,9 +1,12 @@
 <template>
   <div class="analytics">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Portfolio Analytics</h2>
-        <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Portfolio Analytics</h2>
+          <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Performance attribution, risk and benchmark comparison</p>
       </div>
     </div>
 
@@ -732,6 +735,11 @@ const handleRefresh = () => {
 }
 
 .page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
@@ -750,17 +758,18 @@ const handleRefresh = () => {
 }
 
 .chart-card {
-  border: none;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .chart-card :deep(.el-card__header) {
   display: flex;
   align-items: center;
-  height: 42px;
+  height: 48px;
   padding: 0 20px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
-  border-bottom: 1px solid #e6e6e6;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .chart-card :deep(.el-card__body) {
@@ -842,36 +851,43 @@ const handleRefresh = () => {
 .date-controls-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  padding: 15px;
-  background-color: #f8f9fa;
-  border-radius: 4px;
+  padding: 10px 12px;
+  background-color: #f8fafc;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
 }
 
 .benchmark-controls-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  padding: 15px;
-  background-color: #f8f9fa;
-  border-radius: 4px;
+  padding: 10px 12px;
+  background-color: #f8fafc;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
 }
 
 .benchmark-label {
   font-weight: 500;
   color: #606266;
+  font-size: 13px;
 }
 
 .controls-top {
   display: flex;
   align-items: center;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 20px;
 }
 
 .date-range-label {
   font-weight: 500;
   color: #606266;
+  font-size: 13px;
 }
 
 .date-controls {
@@ -884,7 +900,7 @@ const handleRefresh = () => {
   font-size: 13px;
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+  background: #f8fafc;
 }
 
 .analytics-table :deep(.el-table__body td) {
@@ -896,7 +912,7 @@ const handleRefresh = () => {
   font-size: 13px;
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+  background: #f8fafc;
 }
 
 .metrics-descriptions :deep(.el-descriptions__content) {

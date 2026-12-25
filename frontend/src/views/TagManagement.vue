@@ -115,10 +115,10 @@
                   </div>
                   <el-tag size="small" type="warning" round class="category-count">{{ pendingAssetTags.length }}</el-tag>
                   <div class="category-actions visible">
-                    <el-button type="success" size="small" @click="savePendingTags" :disabled="!isPendingTagsValid">
+                    <el-button type="primary" size="small" @click="savePendingTags" :disabled="!isPendingTagsValid">
                       <el-icon><Check /></el-icon> Save
                     </el-button>
-                    <el-button type="info" size="small" @click="clearPendingTags">
+                    <el-button size="small" @click="clearPendingTags">
                       <el-icon><Close /></el-icon> Cancel
                     </el-button>
                   </div>
@@ -237,7 +237,7 @@
                 Categories & Tags
               </span>
               <div class="header-actions">
-                <el-button type="primary" size="small" @click="openCategoryDialog()">
+                <el-button size="small" @click="openCategoryDialog()">
                   <el-icon><Plus /></el-icon> Category
                 </el-button>
                 <el-button type="primary" size="small" @click="openTagDialog()">
@@ -1232,26 +1232,29 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  margin-bottom: 24px;
-  gap: 12px;
+  margin-bottom: 20px;
+  gap: 12px 16px;
 }
 
 .page-description {
-  margin: 0;
-  color: #909399;
-  font-size: 14px;
+  margin: 6px 0 0;
+  color: #7a869a;
+  font-size: 13px;
 }
 
 .section-card {
   height: calc(100vh - 200px);
   display: flex;
   flex-direction: column;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .section-card :deep(.el-card__header) {
-  padding: 16px 20px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
-  border-bottom: 1px solid #e6e6e6;
+  padding: 14px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .section-card :deep(.el-card__body) {
@@ -1656,6 +1659,7 @@ onMounted(async () => {
   color: #606266;
   min-width: 40px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .asset-tag-actions {

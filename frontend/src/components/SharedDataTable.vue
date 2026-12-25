@@ -17,6 +17,7 @@
       :min-width="column.minWidth"
       :align="column.align || 'left'"
       :sortable="column.sortable"
+      :show-overflow-tooltip="column.showOverflowTooltip"
     >
       <template #default="scope">
         <div v-if="column.type === 'date'">
@@ -46,12 +47,13 @@
             {{ formatPercentage(scope.row[column.prop], column.decimalPlaces !== undefined ? column.decimalPlaces : 2) }}
           </span>
         </div>
-        <div v-else-if="column.type === 'actions'">
+        <div v-else-if="column.type === 'actions'" class="actions-cell">
           <el-button 
             v-for="action in column.actions" 
             :key="action.name"
             :size="action.size || 'small'"
             :type="action.type || 'default'"
+            plain
             @click="emit('action', action.name, scope.row)"
           >
             {{ action.label }}
@@ -62,9 +64,9 @@
             {{ scope.row[column.prop] }}
           </slot>
         </div>
-        <div v-else>
+        <template v-else>
           {{ scope.row[column.prop] }}
-        </div>
+        </template>
       </template>
     </el-table-column>
   </el-table>
@@ -88,6 +90,7 @@ export interface TableColumn {
   minWidth?: string
   align?: string
   sortable?: boolean
+  showOverflowTooltip?: boolean
   type?: string
   currency?: any
   decimalPlaces?: number
@@ -123,7 +126,7 @@ const getTagType = (value: string, tagTypeMap: Record<string, string> | undefine
 
 <style scoped>
 .el-table {
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 10px 10px;
 }
 
 .el-table :deep(.el-table__inner-wrapper::before) {
@@ -131,7 +134,7 @@ const getTagType = (value: string, tagTypeMap: Record<string, string> | undefine
 }
 
 .el-table :deep(.el-table__body-wrapper) {
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 10px 10px;
 }
 
 .positive {
@@ -142,6 +145,17 @@ const getTagType = (value: string, tagTypeMap: Record<string, string> | undefine
 .negative {
   color: #F56C6C;
   font-weight: 500;
+}
+
+.actions-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.actions-cell :deep(.el-button) {
+  margin-left: 0;
 }
 
 /* Responsive adjustments */

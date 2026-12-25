@@ -1,9 +1,12 @@
 <template>
   <div class="assets">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Asset Management</h2>
-        <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Asset Management</h2>
+          <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Manage investable assets and their metadata</p>
       </div>
       <el-button type="primary" @click="openAddDialog">Add Asset</el-button>
     </div>
@@ -233,11 +236,14 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
 .el-card {
-  border: none;
-  box-shadow: 0 2px 12px 0 rgba(0,0,0,0.1);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 </style>

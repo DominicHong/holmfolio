@@ -1,9 +1,12 @@
 <template>
   <div class="settings">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Settings</h2>
-        <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Settings</h2>
+          <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Configure data updates, currencies and portfolio parameters</p>
       </div>
     </div>
     
@@ -139,8 +142,8 @@
             </el-table-column>
             <el-table-column label="Actions" width="150">
               <template #default="scope">
-                <el-button size="small" @click="editBenchmark(scope.row)">Edit</el-button>
-                <el-button size="small" type="danger" @click="deleteBenchmark(scope.row)">Delete</el-button>
+                <el-button size="small" plain @click="editBenchmark(scope.row)">Edit</el-button>
+                <el-button size="small" type="danger" plain @click="deleteBenchmark(scope.row)">Delete</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -696,18 +699,20 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   margin-bottom: 20px;
-  gap: 12px;
+  gap: 12px 16px;
 }
 
 .el-card {
-  border: none;
-  box-shadow: 0 2px 12px 0 rgba(0,0,0,0.1);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .el-card :deep(.el-card__header) {
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
-  border-bottom: 1px solid #e6e6e6;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .component-row {

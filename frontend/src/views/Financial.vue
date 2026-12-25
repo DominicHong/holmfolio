@@ -1,9 +1,12 @@
 <template>
   <div class="financial">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Financial</h2>
-        <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Financial</h2>
+          <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Dividend, valuation and financial metrics by stock position</p>
       </div>
       <div class="position-controls">
         <el-tooltip content="Select the date for viewing financial data" placement="top">
@@ -15,14 +18,13 @@
               format="YYYY-MM-DD"
               value-format="YYYY-MM-DD"
               :disabled-date="disabledDate"
-              style="margin-right: 10px;"
             />
           </div>
         </el-tooltip>
         <el-button type="primary" @click="handleShowFinancials" :loading="loading" size="default">
           Show Financials
         </el-button>
-        <el-button type="success" @click="handleFetchFinancials" :loading="loading" size="default" style="margin-left: 10px;">
+        <el-button @click="handleFetchFinancials" :loading="loading" size="default">
           Fetch Financials
         </el-button>
       </div>
@@ -39,7 +41,7 @@
       <div v-if="positions.length > 0" class="positions-table-section">
         <div class="positions-table-header">
           <h3 class="positions-table-title">Stock Financials</h3>
-          <el-button type="primary" @click="downloadPositionsCSV" class="download-btn">
+          <el-button type="primary" plain @click="downloadPositionsCSV" class="download-btn">
             Download
           </el-button>
         </div>
@@ -84,7 +86,7 @@ const currentPortfolio = computed(() => portfolioStore.currentPortfolio)
 
 const tableColumns = computed(() => [
   { prop: 'symbol', label: 'Symbol', minWidth: '100' },
-  { prop: 'name', label: 'Name', minWidth: '150' },
+  { prop: 'name', label: 'Name', minWidth: '110', showOverflowTooltip: true },
   { prop: 'current_price', label: 'Close Price', minWidth: '120', align: 'right', type: 'currency', sortable: true },
   { prop: 'dividend_after_tax', label: 'Dividend (After Tax)', minWidth: '150', align: 'right', type: 'currency', decimalPlaces: 4, sortable: true },
   { prop: 'dividend_yield', label: 'Dividend Yield', minWidth: '130', align: 'right', type: 'percentage', decimalPlaces: 2, sortable: true },
@@ -221,6 +223,8 @@ const handleRefresh = () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
@@ -229,17 +233,18 @@ const handleRefresh = () => {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  background: #ffffff;
-  padding: 12px 16px;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  background: #f8fafc;
+  border: 1px solid #e8ecf1;
+  padding: 10px 12px;
+  border-radius: 10px;
 }
 
 .empty-state-card {
   background: #ffffff;
-  border-radius: 12px;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
   padding: 40px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .empty-state {
@@ -252,49 +257,42 @@ const handleRefresh = () => {
 }
 
 .positions-table-section {
-  margin-bottom: 32px;
+  margin-bottom: 20px;
   background: #ffffff;
-  border-radius: 16px;
-  border: none;
+  border-radius: 10px;
+  border: 1px solid #e8ecf1;
   overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.positions-table-section:hover {
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .positions-table-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 20px 24px;
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
-  border-bottom: none;
+  padding: 16px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .positions-table-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
+  color: #1f2d3d;
   display: flex;
   align-items: center;
   gap: 10px;
-  letter-spacing: 0.5px;
 }
 
 .positions-table-title::before {
   content: '';
-  width: 4px;
-  height: 20px;
-  background: rgba(255, 255, 255, 0.8);
+  width: 3px;
+  height: 16px;
+  background: #409eff;
   border-radius: 2px;
 }
 
 .download-btn {
-  border-radius: 8px;
+  border-radius: 6px;
 }
 </style>

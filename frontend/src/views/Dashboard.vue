@@ -1,9 +1,12 @@
 <template>
   <div class="dashboard">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Dashboard</h2>
-        <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Dashboard</h2>
+          <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Portfolio performance, allocation and key metrics</p>
       </div>
 
       <!-- Date Range Controls -->
@@ -446,25 +449,25 @@ const handleRefresh = () => {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: 12px 16px;
+  margin-bottom: 20px;
 }
 
 .date-controls-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-  padding: 12px 16px;
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
 }
 
 .date-range-label {
-  font-weight: 600;
-  color: #303133;
-  font-size: 14px;
+  font-weight: 500;
+  color: #606266;
+  font-size: 13px;
 }
 
 .overview-cards {
@@ -485,19 +488,28 @@ const handleRefresh = () => {
 }
 
 .chart-card {
-  border: none;
-  border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 
 .chart-card :deep(.el-card__header) {
   display: flex;
   align-items: center;
-  height: 42px;
-  padding: 0 20px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
-  border-bottom: 1px solid #e6e6e6;
+  min-height: 48px;
+  padding: 8px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
+}
+
+.allocation-chart-card .card-header {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.allocation-chart-card .card-header > span:first-child {
+  white-space: nowrap;
 }
 
 .chart-card :deep(.el-card__body) {
@@ -552,16 +564,19 @@ const handleRefresh = () => {
 }
 
 .tables-row :deep(.el-card) {
-  border: none;
-  border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   overflow: hidden;
 }
 
 .tables-row :deep(.el-card__header) {
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
-  border-bottom: 1px solid #e6e6e6;
-  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e8ecf1;
+  padding: 0 20px;
 }
 
 .tables-row :deep(.el-card__body) {
@@ -585,11 +600,10 @@ const handleRefresh = () => {
 .el-table :deep(.el-table__header th) {
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
-  padding: 16px 0;
+  background: #f8fafc;
+  padding: 14px 0;
   font-size: 13px;
-  letter-spacing: 0.3px;
-  border-bottom: 2px solid #e4e7ed;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .el-table :deep(.el-table__body td) {
@@ -634,6 +648,7 @@ const handleRefresh = () => {
 .allocation-value {
   color: #303133;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .card-header {
@@ -645,26 +660,6 @@ const handleRefresh = () => {
 }
 
 :deep(.el-button) {
-  border-radius: 8px;
   font-weight: 500;
-  transition: all 0.2s ease;
-}
-
-:deep(.el-button:hover) {
-  transform: translateY(-1px);
-}
-
-:deep(.el-input__wrapper) {
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transition: box-shadow 0.2s ease;
-}
-
-:deep(.el-input__wrapper:hover) {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-}
-
-:deep(.el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.2), 0 4px 12px rgba(64, 158, 255, 0.15);
 }
 </style>

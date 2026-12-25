@@ -1,9 +1,12 @@
 <template>
   <div class="transactions">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Transaction Management</h2>
-        <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Transaction Management</h2>
+          <el-button :icon="Refresh" @click="handleRefresh" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Browse, record and reconcile portfolio transactions</p>
       </div>
     </div>
 
@@ -52,19 +55,19 @@
               <el-icon><Plus /></el-icon>
               Add Transaction
             </el-button>
-            <el-button type="warning" @click="showXueqiuImportDialog = true">
+            <el-button @click="showXueqiuImportDialog = true">
               <el-icon><Upload /></el-icon>
               Import Xueqiu
             </el-button>
-            <el-button type="info" @click="showAlignDialog = true">
+            <el-button @click="showAlignDialog = true">
               <el-icon><RefreshRight /></el-icon>
               Align to Xueqiu
             </el-button>
-            <el-button type="success" :loading="checkingDividends" @click="handleCheckDividends">
+            <el-button :loading="checkingDividends" @click="handleCheckDividends">
               <el-icon><Coin /></el-icon>
               Check Dividends/Splits
             </el-button>
-            <el-button type="danger" @click="confirmDeleteAll">
+            <el-button type="danger" plain @click="confirmDeleteAll">
               <el-icon><Delete /></el-icon>
               Delete All
             </el-button>
@@ -860,7 +863,7 @@ const handleRefresh = () => {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
@@ -874,13 +877,15 @@ const handleRefresh = () => {
 
 .filter-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
 
 .el-card {
-  border: none;
-  box-shadow: 0 2px 12px 0 rgba(0,0,0,0.1);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .upload-demo {

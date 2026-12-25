@@ -99,7 +99,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border: 1px solid #dcdfe6;
+  border: 1px solid #dfe4ea;
   border-radius: 8px;
   background: #ffffff;
   color: #303133;

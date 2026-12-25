@@ -1,9 +1,12 @@
 <template>
   <div class="portfolio">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Portfolio Positions</h2>
-        <el-button :icon="Refresh" @click="reloadPortfolio" circle aria-label="Refresh" />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Portfolio Positions</h2>
+          <el-button :icon="Refresh" @click="reloadPortfolio" circle aria-label="Refresh" />
+        </div>
+        <p class="page-subtitle">Positions, valuation and allocation for the selected portfolio</p>
       </div>
       <div class="position-controls">
         <el-tooltip content="Select the date for viewing positions, or as the end date when recalculating positions for every day from the first transaction" placement="top">
@@ -15,16 +18,14 @@
               format="YYYY-MM-DD"
               value-format="YYYY-MM-DD"
               :disabled-date="disabledDate"
-              style="margin-right: 10px;"
             />
           </div>
         </el-tooltip>
-        <el-button type="success" @click="handleShowPositions" :loading="loading" size="default"
-          style="margin-right: 10px;">
+        <el-button type="primary" @click="handleShowPositions" :loading="loading" size="default">
           Show Positions
         </el-button>
         <el-tooltip content="Recalculate positions for every day from the first transaction date up to the selected date and replace existing records in the database" placement="top">
-          <el-button type="primary" @click="handleRecalculate" :loading="loading" size="default">
+          <el-button @click="handleRecalculate" :loading="loading" size="default">
             Recalculate Positions
           </el-button>
         </el-tooltip>
@@ -89,7 +90,7 @@
             <template #title>
               <div class="collapse-title-row">
                 <h3 class="summary-table-title">All Positions</h3>
-                <el-button type="primary" size="small" class="download-btn"
+                <el-button type="primary" plain size="small" class="download-btn"
                   @click.stop="downloadPositionsCSV(allPositionsSorted, 'ALL', true)">
                   Download
                 </el-button>
@@ -120,7 +121,7 @@
             <template #title>
               <div class="collapse-title-row">
                 <h3 class="currency-table-title">Positions in {{ currencyGroup.currencyCode }}</h3>
-                <el-button type="primary" size="small" class="download-btn"
+                <el-button type="primary" plain size="small" class="download-btn"
                   @click.stop="downloadPositionsCSV(currencyGroup.positions, currencyGroup.currencyCode)">
                   Download
                 </el-button>
@@ -152,7 +153,7 @@
               </div>
             </template>
             <div class="history-download-bar">
-              <el-button type="primary" size="small"
+              <el-button type="primary" plain size="small"
                 @click="downloadPositionsCSV(historyPositionsSorted, 'HISTORY', true)">
                 Download
               </el-button>
@@ -320,7 +321,7 @@ const groupedPositions = computed<CurrencyGroup[]>(() => {
 // Define table columns for SharedDataTable (currency grouped tables)
 const tableColumns = computed(() => [
   { prop: 'symbol', label: 'Symbol', minWidth: '100', type: 'custom' },
-  { prop: 'name', label: 'Name', minWidth: '150' },
+  { prop: 'name', label: 'Name', minWidth: '110', showOverflowTooltip: true },
   { prop: 'quantity', label: 'Quantity', minWidth: '120', align: 'right', type: 'quantity', sortable: true },
   { prop: 'current_price', label: 'Current Price', minWidth: '120', align: 'right', type: 'currency', sortable: true },
   { prop: 'market_value', label: 'Market Value', minWidth: '120', align: 'right', type: 'currency', decimalPlaces: 0, sortable: true },
@@ -340,7 +341,7 @@ const primaryCurrencyForColumns = computed(() => ({
 // Define table columns for summary table (all positions sorted by market value in primary currency)
 const summaryTableColumns = computed(() => [
   { prop: 'symbol', label: 'Symbol', minWidth: '100', type: 'custom' },
-  { prop: 'name', label: 'Name', minWidth: '150' },
+  { prop: 'name', label: 'Name', minWidth: '110', showOverflowTooltip: true },
   { prop: 'quantity', label: 'Quantity', minWidth: '120', align: 'right', type: 'quantity', sortable: true },
   { prop: 'current_price', label: 'Current Price', minWidth: '120', align: 'right', type: 'currency', currency: primaryCurrencyForColumns.value, sortable: true },
   { prop: 'market_value_primary', label: 'Market Value', minWidth: '120', align: 'right', type: 'currency', currency: primaryCurrencyForColumns.value, decimalPlaces: 0, sortable: true },
@@ -700,6 +701,8 @@ const triggerDownload = (csvContent: string, filename: string): void => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
@@ -708,17 +711,18 @@ const triggerDownload = (csvContent: string, filename: string): void => {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  background: #ffffff;
-  padding: 12px 16px;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  background: #f8fafc;
+  border: 1px solid #e8ecf1;
+  padding: 10px 12px;
+  border-radius: 10px;
 }
 
 .empty-state-card {
   background: #ffffff;
-  border-radius: 12px;
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
   padding: 40px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .portfolio-summary {
@@ -729,20 +733,12 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 .summary-table-section,
 .currency-table-section,
 .history-table-section {
-  margin-bottom: 32px;
+  margin-bottom: 20px;
   background: #ffffff;
-  border-radius: 16px;
-  border: none;
+  border-radius: 10px;
+  border: 1px solid #e8ecf1;
   overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.summary-table-section:hover,
-.currency-table-section:hover,
-.history-table-section:hover {
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .collapse-title-row {
@@ -758,40 +754,26 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 .summary-table-title,
 .currency-table-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
+  color: #1f2d3d;
   display: flex;
   align-items: center;
   gap: 10px;
-  letter-spacing: 0.5px;
 }
 
 .summary-table-title::before,
 .currency-table-title::before {
   content: '';
-  width: 4px;
-  height: 20px;
-  background: rgba(255, 255, 255, 0.8);
+  width: 3px;
+  height: 16px;
+  background: #409eff;
   border-radius: 2px;
 }
 
 .download-btn {
-  border-radius: 8px;
+  border-radius: 6px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: #ffffff;
-  backdrop-filter: blur(10px);
-  transition: all 0.3s ease;
-}
-
-.download-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
-  border-color: rgba(255, 255, 255, 0.5);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  color: #ffffff;
 }
 
 /* Collapsible table sections (All Positions / currency groups / History) */
@@ -802,16 +784,26 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 .section-collapse :deep(.el-collapse-item__header) {
   height: auto;
   line-height: 1.4;
-  padding: 18px 24px;
-  border-bottom: none;
-  color: #ffffff;
-  font-size: 16px;
+  padding: 16px 24px;
+  background: #f8fafc;
+  border-bottom: 1px solid transparent;
+  color: #1f2d3d;
+  font-size: 15px;
   font-weight: 600;
+  transition: background-color 0.2s ease;
+}
+
+.section-collapse :deep(.el-collapse-item__header:hover) {
+  background: #f1f5f9;
+}
+
+.section-collapse :deep(.el-collapse-item__header.is-active) {
+  border-bottom-color: #e8ecf1;
 }
 
 .section-collapse :deep(.el-collapse-item__arrow) {
-  color: #ffffff;
-  font-size: 16px;
+  color: #64748b;
+  font-size: 14px;
   margin-right: 8px;
 }
 
@@ -823,42 +815,10 @@ const triggerDownload = (csvContent: string, filename: string): void => {
   padding: 0;
 }
 
-/* Per-section header gradients */
-.all-positions-collapse :deep(.el-collapse-item__header) {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-}
-
-.all-positions-collapse :deep(.el-collapse-item__header:hover) {
-  background: linear-gradient(135deg, #7583f0 0%, #8457b2 100%);
-}
-
-.currency-collapse :deep(.el-collapse-item__header) {
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
-}
-
-.currency-collapse :deep(.el-collapse-item__header:hover) {
-  background: linear-gradient(135deg, #14a99b 0%, #4af58e 100%);
-}
-
-.history-collapse :deep(.el-collapse-item__header) {
-  background: linear-gradient(135deg, #8e9eab 0%, #6c7a89 100%);
-}
-
-.history-collapse :deep(.el-collapse-item__header:hover) {
-  background: linear-gradient(135deg, #9faab2 0%, #7a8794 100%);
-}
-
 .history-collapse-title {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.history-count-tag {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.4);
-  color: #ffffff;
-  font-weight: 600;
 }
 
 .history-download-bar {
@@ -891,11 +851,10 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 .history-table :deep(.el-table__header th) {
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
-  padding: 16px 0;
+  background: #f8fafc;
+  padding: 14px 0;
   font-size: 13px;
-  letter-spacing: 0.3px;
-  border-bottom: 2px solid #e4e7ed;
+  border-bottom: 1px solid #e8ecf1;
 }
 
 .summary-table :deep(.el-table__body td),
@@ -927,27 +886,19 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 .summary-table :deep(.el-table__footer-wrapper),
 .currency-table :deep(.el-table__footer-wrapper),
 .history-table :deep(.el-table__footer-wrapper) {
-  background: linear-gradient(180deg, #f8f9fc 0%, #f0f2f8 100%);
+  background: #f8fafc;
   font-weight: 600;
 }
 
 .summary-table :deep(.el-table__footer td),
 .currency-table :deep(.el-table__footer td),
 .history-table :deep(.el-table__footer td) {
-  background: linear-gradient(180deg, #f8f9fc 0%, #f0f2f8 100%);
+  background: #f8fafc;
   color: #303133;
   font-weight: 600;
-  padding: 16px 0;
-  border-top: 2px solid #667eea;
+  padding: 14px 0;
+  border-top: 1px solid #e8ecf1;
   font-size: 14px;
-}
-
-.currency-table :deep(.el-table__footer td) {
-  border-top-color: #11998e;
-}
-
-.history-table :deep(.el-table__footer td) {
-  border-top-color: #909399;
 }
 
 /* Positive/Negative Colors */
@@ -1013,20 +964,7 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 /* Large screens (1400px and up) */
 @media (min-width: 1400px) {
   .section-collapse :deep(.el-collapse-item__header) {
-    padding: 24px 32px;
-  }
-
-  .summary-table-title,
-  .currency-table-title {
-    font-size: 20px;
-  }
-}
-
-/* Medium screens (1024px - 1399px) */
-@media (max-width: 1399px) and (min-width: 1024px) {
-  .summary-table-title,
-  .currency-table-title {
-    font-size: 17px;
+    padding: 16px 32px;
   }
 }
 
@@ -1105,15 +1043,13 @@ const triggerDownload = (csvContent: string, filename: string): void => {
 
   .position-controls .el-button {
     width: 100%;
-    margin-right: 0 !important;
-    margin-bottom: 8px;
+    margin: 0 !important;
   }
 
   .position-controls .el-date-picker {
     width: 100% !important;
     max-width: none;
-    margin-right: 0 !important;
-    margin-bottom: 8px;
+    margin: 0 !important;
   }
 
   .portfolio-summary {

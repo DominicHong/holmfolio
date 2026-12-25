@@ -1,14 +1,17 @@
 <template>
   <div class="portfolios">
     <div class="page-header">
-      <div class="title-row">
-        <h2 class="page-title">Overview</h2>
-        <el-button
-          :icon="Refresh"
-          circle
-          aria-label="Refresh"
-          @click="loadData"
-        />
+      <div class="title-block">
+        <div class="title-row">
+          <h2 class="page-title">Overview</h2>
+          <el-button
+            :icon="Refresh"
+            circle
+            aria-label="Refresh"
+            @click="loadData"
+          />
+        </div>
+        <p class="page-subtitle">Consolidated overview across all portfolios</p>
       </div>
 
       <div class="portfolio-controls">
@@ -284,7 +287,7 @@ const portfolioColumns = computed(() => [
   {
     prop: 'actions',
     label: 'Actions',
-    minWidth: '210',
+    minWidth: '220',
     type: 'actions',
     actions: [
       { name: 'use', label: 'Use', size: 'small', type: 'success' },
@@ -475,18 +478,19 @@ onActivated(() => {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 12px 16px;
   margin-bottom: 20px;
 }
 
 .portfolio-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  background: #ffffff;
-  padding: 12px 16px;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  background: #f8fafc;
+  border: 1px solid #e8ecf1;
+  padding: 10px 12px;
+  border-radius: 10px;
 }
 
 .overview-cards {
@@ -495,9 +499,9 @@ onActivated(() => {
 
 .table-card,
 .chart-card {
-  border: none;
-  border-radius: 16px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  border: 1px solid #e8ecf1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   margin-bottom: 20px;
 }
 

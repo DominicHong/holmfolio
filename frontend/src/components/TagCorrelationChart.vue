@@ -126,7 +126,7 @@ function cellStyle({ row, column, columnIndex }: { row: TableRow; column: { prop
   font-size: 13px;
   font-weight: 600;
   color: #303133;
-  background: linear-gradient(180deg, #fafbfc 0%, #f5f7fa 100%);
+  background: #f8fafc;
 }
 
 .tag-correlation :deep(.el-table__body td) {
