@@ -1,7 +1,6 @@
 import json
 import re
 import urllib.request
-from collections.abc import Callable
 
 import akshare as ak
 import pandas as pd
@@ -758,78 +757,59 @@ class THSDataSource:
                 return False
         return False
 
-    def _get_past_4_report_dates(self, as_of_date: date) -> list[str]:
-        """Get the past 4 quarterly report dates based on as_of_date.
+    def _report_period_window(self, as_of_date: date) -> list[str]:
+        """Get the quarter-end report-period labels to scan for one query date.
+
+        The window runs from two years before to one year after ``as_of_date``.
+        The forward part matters for Hong Kong listings: THS labels every
+        annual report with 12/31 of the calendar year in which the fiscal year
+        ends, so a report published before ``as_of_date`` can carry a label
+        dated after it (3818.HK's fiscal year ending 2026-03-31 is stored under
+        20261231 and was published on 2026-06-24). Whether a label is usable is
+        decided by its disclosure date, never by the label itself.
 
         Args:
             as_of_date: The reference date.
 
         Returns:
-            List of 4 report dates in format YYYYMMDD.
-            For example, if as_of_date = 2026-04-11, returns:
+            Report-period labels in YYYYMMDD form, most recent first.
+
+        Example:
+            >>> THSDataSource()._report_period_window(date(2026, 6, 30))[:3]
+            ['20271231', '20270930', '20270630']
+        """
+        labels = []
+        for year in range(as_of_date.year + 1, as_of_date.year - 3, -1):
+            for month, day in ((12, 31), (9, 30), (6, 30), (3, 31)):
+                labels.append(date(year, month, day).strftime("%Y%m%d"))
+        return labels
+
+    @staticmethod
+    def _quarter_labels_ending_at(period: str, count: int) -> list[str]:
+        """Get ``count`` consecutive quarter-end labels ending at ``period``.
+
+        Args:
+            period: Anchor label in YYYYMMDD form, e.g. "20260630".
+            count: Number of quarter-end labels to return.
+
+        Returns:
+            Labels in YYYYMMDD form, most recent first.
+
+        Example:
+            >>> THSDataSource._quarter_labels_ending_at("20260331", 4)
             ['20260331', '20251231', '20250930', '20250630']
         """
-        year = as_of_date.year
-        month = as_of_date.month
-
-        # Determine current quarter end
-        if month <= 3:
-            # Q1: use previous year Q4, Q3, Q2, Q1
-            dates = [
-                date(year - 1, 12, 31),
-                date(year - 1, 9, 30),
-                date(year - 1, 6, 30),
-                date(year - 1, 3, 31),
-            ]
-        elif month <= 6:
-            # Q2: use current year Q1, previous year Q4, Q3, Q2
-            dates = [
-                date(year, 3, 31),
-                date(year - 1, 12, 31),
-                date(year - 1, 9, 30),
-                date(year - 1, 6, 30),
-            ]
-        elif month <= 9:
-            # Q3: use current year Q2, Q1, previous year Q4, Q3
-            dates = [
-                date(year, 6, 30),
-                date(year, 3, 31),
-                date(year - 1, 12, 31),
-                date(year - 1, 9, 30),
-            ]
-        else:
-            # Q4: use current year Q3, Q2, Q1, previous year Q4
-            dates = [
-                date(year, 9, 30),
-                date(year, 6, 30),
-                date(year, 3, 31),
-                date(year - 1, 12, 31),
-            ]
-
-        return [d.strftime("%Y%m%d") for d in dates]
-
-    def _previous_quarter_end(self, as_of_date: date) -> date:
-        """Get the quarter-end date immediately before as_of_date.
-
-        Used to shift the report-date window back one quarter when the latest
-        report period has not been published yet.
-
-        Args:
-            as_of_date: The reference date.
-
-        Returns:
-            The quarter-end date before as_of_date, e.g. as_of 2026-08-04
-            returns 2026-06-30.
-        """
-        year = as_of_date.year
-        month = as_of_date.month
-        if month <= 3:
-            return date(year - 1, 12, 31)
-        elif month <= 6:
-            return date(year, 3, 31)
-        elif month <= 9:
-            return date(year, 6, 30)
-        return date(year, 9, 30)
+        year = int(period[0:4])
+        month = int(period[4:6])
+        labels = []
+        for _ in range(count):
+            day = {3: 31, 6: 30, 9: 30, 12: 31}[month]
+            labels.append(date(year, month, day).strftime("%Y%m%d"))
+            month -= 3
+            if month <= 0:
+                month += 12
+                year -= 1
+        return labels
 
     def _disclosure_deadline(
         self,
@@ -884,103 +864,346 @@ class THSDataSource:
             return date(year + 1, 3, 31)
         return date(year + 1, 4, 30)
 
+    def _fetch_period_facts(
+        self,
+        symbols: list[str],
+        periods: list[str],
+        retry: bool = True,
+    ) -> dict[str, dict[str, dict[str, float | str | None]]]:
+        """Fetch net income, equity and disclosure date for many symbols at once.
+
+        One THS call per report period covers every symbol and all three
+        indicators, so the call count depends on the period window only, not on
+        how many symbols are queried.
+
+        Args:
+            symbols: Normalized THS symbols, e.g. ["600036.SH", "0700.HK"].
+            periods: Report-period labels in YYYYMMDD form.
+            retry: Whether to retry with reconnection on failure.
+
+        Returns:
+            ``{period: {symbol: {"ni", "equity", "disclosure_date"}}}``. Cells
+            THS has no data for are ``None``; periods whose call failed map to
+            an empty dict.
+        """
+        facts: dict[str, dict[str, dict[str, float | str | None]]] = {}
+        symbols_str = ",".join(symbols)
+        for period in periods:
+            result = self._query_basic_data(
+                symbols_str,
+                "ni_attr_to_cs;regular_report_actual_dd;equity_belong_to_parent",
+                f"{period},1,CNY;{period};{period},1,CNY",
+            )
+            if result.errorcode != 0:
+                if retry and self._reconnect_if_needed(result.errorcode):
+                    return self._fetch_period_facts(symbols, periods, retry=False)
+                logger.warning(
+                    f"Failed to fetch report facts for period {period}: "
+                    f"{result.errmsg}"
+                )
+                facts[period] = {}
+                continue
+            facts[period] = self._parse_period_facts(result.data)
+        return facts
+
+    @staticmethod
+    def _parse_period_facts(df: pd.DataFrame) -> dict[str, dict[str, float | str | None]]:
+        """Convert one period's THS frame into ``{symbol: {ni, equity, disclosure_date}}``."""
+        parsed: dict[str, dict[str, float | str | None]] = {}
+        for _, row in df.iterrows():
+            symbol = row.get("thscode")
+            if symbol is None:
+                continue
+            parsed[symbol] = {
+                "ni": THSDataSource._to_float(row.get("ni_attr_to_cs")),
+                "equity": THSDataSource._to_float(row.get("equity_belong_to_parent")),
+                "disclosure_date": THSDataSource._to_text(
+                    row.get("regular_report_actual_dd")
+                ),
+            }
+        return parsed
+
+    @staticmethod
+    def _to_float(value) -> float | None:
+        """Convert a THS cell to ``float``, mapping missing values to ``None``."""
+        if value is None or pd.isna(value):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _to_text(value) -> str | None:
+        """Convert a THS cell to a stripped string, mapping missing values to ``None``."""
+        if value is None or pd.isna(value):
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @staticmethod
+    def _parse_disclosure_date(value) -> date | None:
+        """Parse a THS disclosure date (YYYYMMDD text) into a ``date``.
+
+        Args:
+            value: Raw THS cell, e.g. "20260812"; ``None`` when unpublished.
+
+        Returns:
+            The disclosure date, or ``None`` when the cell carries no date.
+
+        Example:
+            >>> THSDataSource._parse_disclosure_date("20260812")
+            datetime.date(2026, 8, 12)
+        """
+        text = THSDataSource._to_text(value)
+        if text is None:
+            return None
+        if text.endswith(".0"):
+            text = text[:-2]
+        if len(text) != 8 or not text.isdigit():
+            return None
+        return date(int(text[0:4]), int(text[4:6]), int(text[6:8]))
+
+    def _period_known_date(
+        self,
+        symbol: str,
+        period: str,
+        facts: dict[str, dict[str, dict[str, float | str | None]]],
+        hk_stock_info: dict[str, dict[str, object]],
+    ) -> date | None:
+        """Get the date from which ``period``'s data for ``symbol`` is public.
+
+        THS's actual disclosure date decides it. For A+H dual-listed Hong Kong
+        stocks the A-share disclosure date counts too and the earlier of the
+        two wins, because the underlying report becomes public with the first
+        announcement (HK filings often carry no Q3 date at all). When THS has
+        data but no disclosure date, the statutory deadline is used instead:
+        that can only delay adoption, never leak a report published after the
+        query date.
+
+        Args:
+            symbol: Stock symbol (normalized THS format).
+            period: Report-period label in YYYYMMDD form.
+            facts: Period facts from :meth:`_fetch_period_facts`.
+            hk_stock_info: HK stock info cache (for A+H disclosure dates).
+
+        Returns:
+            The date the period became public, or ``None`` when there is no
+            data for it.
+        """
+        entries = facts.get(period, {})
+        dates = []
+        own = self._parse_disclosure_date(
+            entries.get(symbol, {}).get("disclosure_date")
+        )
+        if own is not None:
+            dates.append(own)
+
+        a_share_symbol = hk_stock_info.get(symbol, {}).get("a_share_symbol")
+        if a_share_symbol:
+            counterpart = self._parse_disclosure_date(
+                entries.get(a_share_symbol, {}).get("disclosure_date")
+            )
+            if counterpart is not None:
+                dates.append(counterpart)
+
+        if dates:
+            return min(dates)
+
+        entry = entries.get(symbol, {})
+        if entry.get("ni") is not None or entry.get("equity") is not None:
+            logger.warning(
+                f"No disclosure date for {symbol} period {period}; "
+                f"falling back to the statutory deadline"
+            )
+            return self._disclosure_deadline(symbol, period, hk_stock_info)
+        return None
+
+    def _latest_published_period(
+        self,
+        symbol: str,
+        facts: dict[str, dict[str, dict[str, float | str | None]]],
+        hk_stock_info: dict[str, dict[str, object]],
+        as_of_date: date,
+    ) -> str | None:
+        """Get the most recently published report period for one symbol.
+
+        Args:
+            symbol: Stock symbol (normalized THS format).
+            facts: Period facts from :meth:`_fetch_period_facts`.
+            hk_stock_info: HK stock info cache (for A+H disclosure dates).
+            as_of_date: The reference date; periods published after it are
+                ignored.
+
+        Returns:
+            Report-period label in YYYYMMDD form, or ``None`` when no period
+            was published by ``as_of_date``.
+        """
+        best_period = None
+        best_key: tuple[date, str] | None = None
+        for period, entries in facts.items():
+            entry = entries.get(symbol)
+            if entry is None:
+                continue
+            if entry.get("ni") is None and entry.get("equity") is None:
+                continue
+            known = self._period_known_date(symbol, period, facts, hk_stock_info)
+            if known is None or known > as_of_date:
+                continue
+            key = (known, period)
+            if best_key is None or key > best_key:
+                best_key = key
+                best_period = period
+        return best_period
+
+    def _published_fact(
+        self,
+        symbol: str,
+        period: str,
+        facts: dict[str, dict[str, dict[str, float | str | None]]],
+        hk_stock_info: dict[str, dict[str, object]],
+        as_of_date: date,
+        key: str,
+    ) -> float | None:
+        """Read one fact of ``period`` when that period was published by ``as_of_date``."""
+        known = self._period_known_date(symbol, period, facts, hk_stock_info)
+        if known is None or known > as_of_date:
+            return None
+        value = facts.get(period, {}).get(symbol, {}).get(key)
+        return value if isinstance(value, float) else None
+
+    def _ttm_net_income(
+        self,
+        symbol: str,
+        facts: dict[str, dict[str, dict[str, float | str | None]]],
+        hk_stock_info: dict[str, dict[str, object]],
+        as_of_date: date,
+    ) -> float:
+        """Get trailing-12-month net income attributable to parent for one symbol.
+
+        THS only provides single-quarter net income for companies that publish
+        quarterly reports, so the past-year NI is computed from the
+        period-cumulative indicator ``ni_attr_to_cs`` (归母净利润, cumulative
+        within the fiscal year), using only periods published by ``as_of_date``:
+
+        - Latest published report is a fiscal-year end (12/31 label): it already
+          covers 12 months, so TTM = C(latest).
+        - Otherwise: TTM = C(latest) + C(previous fiscal-year end) - C(same
+          period one year earlier).
+
+        Args:
+            symbol: Stock symbol (normalized THS format).
+            facts: Period facts from :meth:`_fetch_period_facts`.
+            hk_stock_info: HK stock info cache (for A+H disclosure dates).
+            as_of_date: The reference date.
+
+        Returns:
+            Trailing-12-month net income in CNY; 0.0 if unavailable.
+        """
+        latest = self._latest_published_period(symbol, facts, hk_stock_info, as_of_date)
+        if latest is None:
+            return 0.0
+        latest_val = self._published_fact(
+            symbol, latest, facts, hk_stock_info, as_of_date, "ni"
+        )
+        if latest_val is None:
+            return 0.0
+
+        latest_date = date(int(latest[0:4]), int(latest[4:6]), int(latest[6:8]))
+        if latest_date.month == 12:
+            return latest_val
+
+        same_period = latest_date.replace(year=latest_date.year - 1).strftime("%Y%m%d")
+        same_val = self._published_fact(
+            symbol, same_period, facts, hk_stock_info, as_of_date, "ni"
+        )
+        if same_val is None:
+            return latest_val if latest_val > 0 else 0.0
+
+        # Previous fiscal-year end (12/31 label) before the latest report.
+        fy_end_val = None
+        for period in sorted(facts, reverse=True):
+            if period >= latest or int(period[4:6]) != 12:
+                continue
+            value = self._published_fact(
+                symbol, period, facts, hk_stock_info, as_of_date, "ni"
+            )
+            if value is not None:
+                fy_end_val = value
+                break
+        if fy_end_val is None:
+            return latest_val if latest_val > 0 else 0.0
+
+        return latest_val + fy_end_val - same_val
+
     def _resolve_report_dates_for_symbol(
         self,
         symbol: str,
-        as_of_date: date,
+        facts: dict[str, dict[str, dict[str, float | str | None]]],
         hk_stock_info: dict[str, dict[str, object]],
-        probe: Callable[[str, str], float | None],
+        as_of_date: date,
     ) -> list[str]:
-        """Get the past 4 report dates for one symbol, handling the reporting window gap.
+        """Get the 4 quarter-end labels ending at the symbol's latest published period.
 
-        The raw window from :meth:`_get_past_4_report_dates` covers the latest
-        4 report periods, but when the most recent report period has not been
-        published yet (e.g. on 2026-08-04 the 2026Q2 semi-annual report is
-        usually only out by late August), its data is unavailable and the
-        window silently covers only 9 months, dropping the quarter from
-        one year ago (e.g. 2025Q2). This method detects that case and shifts
-        the window back one quarter so the last 12 months are still covered.
-
-        Detection (same logic for Q1 / semi-annual / Q3 / annual reports):
-        1. If ``as_of_date`` is already on or past the statutory disclosure
-           deadline for the stock's market, the report must be published and
-           the window is kept.
-        2. Otherwise, probe the latest report period via ``probe``: readable
-           data (even a zero value) means the report is published early, so
-           the window is kept; ``None`` means the report is not published
-           yet, so the window shifts back one quarter.
+        Anchoring on the disclosure date keeps the window on reports that were
+        actually public at ``as_of_date``. Labels inside the window that carry
+        no data (e.g. quarterly labels of a semi-annual reporter) are kept and
+        simply contribute nothing.
 
         Args:
-            symbol: Stock symbol (normalized THS format, e.g. "600036.SH").
+            symbol: Stock symbol (normalized THS format).
+            facts: Period facts from :meth:`_fetch_period_facts`.
+            hk_stock_info: HK stock info cache (for A+H disclosure dates).
             as_of_date: The reference date.
-            hk_stock_info: HK stock info cache (for A+H deadline selection).
-            probe: Callable(symbol, report_date) -> float | None, returning
-                readable data or ``None`` when the report period has no
-                published data. Currently only the dividend path uses this
-                method (:meth:`_get_dividend_or_none`).
 
         Returns:
-            List of 4 report dates in format YYYYMMDD, shifted back one quarter
-            when the latest report period is not yet published.
+            4 labels in YYYYMMDD form, most recent first; empty when no report
+            period was published by ``as_of_date``.
         """
-        report_dates = self._get_past_4_report_dates(as_of_date)
-        latest = report_dates[0]
-        deadline = self._disclosure_deadline(symbol, latest, hk_stock_info)
-        if as_of_date >= deadline:
-            # Past the statutory deadline: the report must be published.
-            return report_dates
+        anchor = self._latest_published_period(symbol, facts, hk_stock_info, as_of_date)
+        if anchor is None:
+            return []
+        return self._quarter_labels_ending_at(anchor, 4)
 
-        # Before the deadline: readable data means an early (published) report.
-        if probe(symbol, latest) is not None:
-            return report_dates
-
-        fallback_dates = self._get_past_4_report_dates(
-            self._previous_quarter_end(as_of_date)
-        )
-        logger.info(
-            f"No report data published yet for {symbol} on report period "
-            f"{latest} (as of {as_of_date}, deadline {deadline}); shifting "
-            f"report window back one quarter to "
-            f"{fallback_dates[-1]}..{fallback_dates[0]}"
-        )
-        return fallback_dates
-
-    def _sum_over_report_window(
-        self,
-        symbol: str,
-        as_of_date: date,
-        hk_stock_info: dict[str, dict[str, object]],
-        probe: Callable[[str, str], float | None],
-        read_value: Callable[[str, str], float | None],
-    ) -> float:
-        """Resolve the report-date window for one symbol and sum a per-quarter value over it.
-
-        Used by the dividend path to total the before-tax dividend over the
-        past-4-quarter window (including the deadline-based shift when the
-        latest report is unpublished). Quarters whose value is unavailable
-        are skipped.
+    def _sum_dividends_over_window(self, symbol: str, report_dates: list[str]) -> float:
+        """Sum the before-tax dividend per share over the given report periods.
 
         Args:
-            symbol: Stock symbol (normalized THS format, e.g. "600036.SH").
-            as_of_date: The reference date.
-            hk_stock_info: HK stock info cache (for A+H deadline selection).
-            probe: Callable(symbol, report_date) -> float | None used to detect
-                whether the latest report period is published.
-            read_value: Callable(symbol, report_date) -> float | None reading
-                the single-quarter value to sum.
+            symbol: Stock symbol (normalized THS format).
+            report_dates: Report-period labels in YYYYMMDD form.
 
         Returns:
-            Sum of the single-quarter values over the resolved 4-report window.
+            Sum of the per-period dividends; periods without data count as 0.
         """
-        report_dates = self._resolve_report_dates_for_symbol(
-            symbol, as_of_date, hk_stock_info, probe=probe
-        )
         total = 0.0
         for report_date in report_dates:
-            value = read_value(symbol, report_date)
-            if value is not None:
-                total += value
+            total += self._get_dividend_before_tax(symbol, report_date)
         return total
+
+    @staticmethod
+    def _with_dual_listed_a_shares(
+        symbols: list[str],
+        hk_stock_info: dict[str, dict[str, object]],
+    ) -> list[str]:
+        """Append the A-share counterparts of dual-listed HK symbols.
+
+        The A-shares are queried in the same batched call so their disclosure
+        dates are available without extra requests.
+
+        Args:
+            symbols: Normalized THS symbols.
+            hk_stock_info: HK stock info cache mapping HK symbols to dicts with
+                an ``a_share_symbol`` key.
+
+        Returns:
+            The input symbols plus any A-share counterpart not already present.
+        """
+        extended = list(symbols)
+        for symbol in symbols:
+            a_share_symbol = hk_stock_info.get(symbol, {}).get("a_share_symbol")
+            if a_share_symbol and a_share_symbol not in extended:
+                extended.append(a_share_symbol)
+        return extended
 
     def _is_a_share(self, symbol: str) -> bool:
         """Check if symbol is A-share (ends with .SH, .SZ, or .BJ).
@@ -1291,132 +1514,6 @@ class THSDataSource:
         value = self._get_dividend_or_none(symbol, report_date, retry=retry)
         return value if value is not None else 0.0
 
-    def _get_cumulative_net_income(self, symbol: str, report_date: str, retry: bool = True) -> float | None:
-        """Get period-cumulative net income attributable to parent for a report date.
-
-        Use THS_BD(symbol, "ni_attr_to_cs", f"{report_date},1,CNY")
-
-        Args:
-            symbol: Stock symbol.
-            report_date: Report date in format YYYYMMDD.
-            retry: Whether to retry with reconnection on failure.
-
-        Returns:
-            Cumulative net income in CNY, or None if failed or not available.
-        """
-        ths_result = self._query_basic_data(
-            symbol, "ni_attr_to_cs", f"{report_date},1,CNY"
-        )
-        if ths_result.errorcode != 0:
-            if retry and self._reconnect_if_needed(ths_result.errorcode):
-                return self._get_cumulative_net_income(symbol, report_date, retry=False)
-            logger.warning(
-                f"Failed to get cumulative net income for {symbol} on {report_date}: {ths_result.errmsg}"
-            )
-            return None
-
-        try:
-            df = ths_result.data
-            if "ni_attr_to_cs" in df.columns:
-                value = df["ni_attr_to_cs"].iloc[0]
-            else:
-                return None
-
-            if value is None or (isinstance(value, float) and pd.isna(value)):
-                return None
-            return float(value)
-        except (IndexError, ValueError, TypeError, KeyError):
-            return None
-
-    def _get_ttm_net_income(self, symbol: str, as_of_date: date, retry: bool = True) -> float:
-        """Get trailing-12-month net income attributable to parent via ``ni_attr_to_cs``.
-
-        THS only provides single-quarter net income (``sq_ni_ge``) for
-        companies that publish quarterly reports. Companies that publish only
-        annual and semi-annual reports (common for HK listings) have no
-        single-quarter data, so the past-year NI is computed from the
-        period-cumulative indicator ``ni_attr_to_cs`` (归母净利润, cumulative
-        within the fiscal year):
-
-        - Latest published report is a fiscal-year end: TTM = C(latest)
-        - Otherwise: TTM = C(latest) + C(prev fiscal-year end) − C(same period
-          one year ago)
-
-        THS labels every annual report with 12/31 of the calendar year in
-        which the fiscal year ends, even for HK companies whose fiscal year
-        ends in March or June (e.g. the FY2026 annual of 3818.HK, published
-        June 2026, is stored under 20261231). Such labels can therefore be
-        dated after ``as_of_date`` although the report is already published.
-        The current calendar year's quarter-end labels are included in the
-        candidates for that reason; THS returns no value for periods whose
-        reports have not been published yet, so unpublished labels are
-        skipped naturally.
-
-        Args:
-            symbol: Stock symbol (normalized THS format, e.g. "600036.SH").
-            as_of_date: The reference date.
-            retry: Whether to retry with reconnection on failure.
-
-        Returns:
-            Trailing-12-month net income in CNY; 0.0 if unavailable.
-        """
-        # Current calendar year's quarter-end labels on/after as_of_date,
-        # most recent first (see docstring on THS's annual-report labeling).
-        candidates: list[str] = []
-        for month, day in ((12, 31), (9, 30), (6, 30), (3, 31)):
-            quarter_end = date(as_of_date.year, month, day)
-            if quarter_end >= as_of_date:
-                candidates.append(quarter_end.strftime("%Y%m%d"))
-
-        # Past quarter-end report dates, most recent first, ~3 years back.
-        ref = as_of_date
-        for _ in range(3):
-            candidates.extend(self._get_past_4_report_dates(ref))
-            ref = self._previous_quarter_end(ref)
-        seen = set()
-        candidates = [d for d in candidates if not (d in seen or seen.add(d))]
-
-        # Find the most recent published report period.
-        latest = None
-        latest_val = None
-        for d in candidates:
-            val = self._get_cumulative_net_income(symbol, d, retry=retry)
-            if val is not None:
-                latest = d
-                latest_val = val
-                break
-        if latest is None:
-            return 0.0
-
-        latest_date = date(
-            int(latest[0:4]), int(latest[4:6]), int(latest[6:8])
-        )
-        if latest_date.month == 12:
-            # Latest report is a fiscal-year end (THS labels every annual
-            # report with 12/31): it already covers 12 months.
-            return latest_val
-
-        same = latest_date.replace(year=latest_date.year - 1)
-        same_val = self._get_cumulative_net_income(
-            symbol, same.strftime("%Y%m%d"), retry=retry
-        )
-        if same_val is None:
-            return latest_val if latest_val > 0 else 0.0
-
-        # Previous fiscal-year end strictly before the latest report.
-        fy_end_val = None
-        for d in candidates:
-            if d >= latest:
-                continue
-            dd = date(int(d[0:4]), int(d[4:6]), int(d[6:8]))
-            if dd.month == 12:
-                fy_end_val = self._get_cumulative_net_income(symbol, d, retry=retry)
-                break
-        if fy_end_val is None:
-            return latest_val if latest_val > 0 else 0.0
-
-        return latest_val + fy_end_val - same_val
-
     def get_dividend_after_tax_past_year(
         self,
         symbols: list[str],
@@ -1439,6 +1536,11 @@ class THSDataSource:
         are persisted to the cache for future runs. Symbols whose
         classification fails fall back to no tax adjustment.
 
+        The past-year window is the 4 quarter-end labels ending at the latest
+        report period published by ``as_of_date`` (THS's actual disclosure
+        date), so a report counts as soon as it is out and never before it was
+        public.
+
         Args:
             symbols: List of stock symbols.
             as_of_date: Reference date for calculating past year dividends.
@@ -1449,23 +1551,31 @@ class THSDataSource:
         """
         # Normalize symbols for the THS API (00941.HK -> 0941.HK)
         symbol_mapping, normalized_symbols = self._normalize_symbols(symbols)
+        if not normalized_symbols:
+            return []
 
         # Load HK stock info from cache; resolve missing HK entries via the
         # AI agent client and persist new entries back to the cache file.
         hk_symbols = [s for s in normalized_symbols if self._is_hk_stock(s)]
         hk_stock_info = self._resolve_hk_stock_info(hk_symbols)
 
+        # Dual-listed A-shares are queried as well: their disclosure dates
+        # stand in for HK filings that carry none (e.g. Q3 reports).
+        facts = self._fetch_period_facts(
+            self._with_dual_listed_a_shares(normalized_symbols, hk_stock_info),
+            self._report_period_window(as_of_date),
+        )
+
         results = []
 
         for normalized_symbol in normalized_symbols:
             original_symbol = symbol_mapping[normalized_symbol]
-            # Sum before-tax dividend over the resolved past-4-quarter window
-            total_dividend_before_tax = self._sum_over_report_window(
-                normalized_symbol,
-                as_of_date,
-                hk_stock_info,
-                probe=self._get_dividend_or_none,
-                read_value=self._get_dividend_before_tax,
+            # Sum before-tax dividend over the 4 periods published by as_of_date
+            window = self._resolve_report_dates_for_symbol(
+                normalized_symbol, facts, hk_stock_info, as_of_date
+            )
+            total_dividend_before_tax = self._sum_dividends_over_window(
+                normalized_symbol, window
             )
 
             # Calculate after-tax dividend based on stock category
@@ -1484,12 +1594,11 @@ class THSDataSource:
                 elif is_dual_listed and a_share_symbol:
                     # Non-red-chip with A+H dual-listing:
                     # Get A-share dividend, convert to HKD, then apply 10% tax
-                    a_share_dividend = self._sum_over_report_window(
-                        a_share_symbol,
-                        as_of_date,
-                        hk_stock_info,
-                        probe=self._get_dividend_or_none,
-                        read_value=self._get_dividend_before_tax,
+                    a_share_window = self._resolve_report_dates_for_symbol(
+                        a_share_symbol, facts, hk_stock_info, as_of_date
+                    )
+                    a_share_dividend = self._sum_dividends_over_window(
+                        a_share_symbol, a_share_window
                     )
                     after_tax_dividend = (a_share_dividend / hkd_cny_rate) * 0.9
                 else:
@@ -1503,26 +1612,44 @@ class THSDataSource:
             # Return result with original symbol (not normalized)
             results.append((original_symbol, after_tax_dividend))
             logger.debug(
-                f"Symbol: {original_symbol}, Before tax: {total_dividend_before_tax}, "
+                f"Symbol: {original_symbol}, Window: {window}, "
+                f"Before tax: {total_dividend_before_tax}, "
                 f"After tax: {after_tax_dividend}"
             )
 
         return results
 
-    def _get_most_recent_year_end(self, as_of_date: date) -> str:
-        """Get the most recent year-end (YYYYMMDD) before or on as_of_date.
+    def _fetch_total_shares(
+        self,
+        symbols: list[str],
+        as_of_date: date,
+        retry: bool = True,
+    ) -> dict[str, float] | None:
+        """Get total shares outstanding per symbol on ``as_of_date``.
 
         Args:
-            as_of_date: The reference date.
+            symbols: Normalized THS symbols.
+            as_of_date: The query date.
+            retry: Whether to retry with reconnection on failure.
 
         Returns:
-            Year-end date string in YYYYMMDD format.
+            ``{symbol: total_shares}`` with 0.0 for symbols THS has no value
+            for, or ``None`` when the call failed.
         """
-        year = as_of_date.year
-        year_end = date(year, 12, 31)
-        if year_end > as_of_date:
-            year_end = date(year - 1, 12, 31)
-        return year_end.strftime("%Y%m%d")
+        result = self._query_basic_data(
+            ",".join(symbols), "total_shares", as_of_date.strftime("%Y-%m-%d")
+        )
+        if result.errorcode != 0:
+            if retry and self._reconnect_if_needed(result.errorcode):
+                return self._fetch_total_shares(symbols, as_of_date, retry=False)
+            logger.error(f"Failed to get total shares: {result.errmsg}")
+            return None
+
+        shares = {}
+        for _, row in result.data.iterrows():
+            value = self._to_float(row.get("total_shares"))
+            shares[row.get("thscode")] = value if value is not None else 0.0
+        return shares
 
     def get_stock_financials(
         self,
@@ -1530,17 +1657,22 @@ class THSDataSource:
         as_of_date: date,
         retry: bool = True,
     ) -> dict[str, dict[str, float]]:
-        """Fetch stock financial indicators from THS.
-        All values are in CNY. If CNY is not the original currency, THS converts the value to CNY.
+        """Fetch stock financial indicators from THS as of a given date.
 
-        Fetches total_shares, ni_attr_to_cs (归母净利润, trailing 12 months), and
-        equity_belong_to_parent (归母股东权益) for the given symbols.
+        All values are in CNY. If CNY is not the original currency, THS converts
+        the value to CNY.
 
-        ni_attr_to_cs is the trailing-12-month (TTM) net income attributable to
-        parent, computed by :meth:`_get_ttm_net_income` from the period-cumulative
+        ``as_of_date`` is point-in-time: only report periods whose actual
+        disclosure date is on or before it are used, so a report counts as soon
+        as it is published and never before it was public. Net income and
+        equity therefore come from the same report period, while total shares
+        are read on ``as_of_date`` itself.
+
+        ni_to_parent is the trailing-12-month (TTM) net income attributable to
+        parent, computed by :meth:`_ttm_net_income` from the period-cumulative
         ``ni_attr_to_cs`` indicator. This works for both quarterly reporters and
-        companies that publish only annual and semi-annual reports (for which THS
-        has no single-quarter data).
+        companies that publish only annual and semi-annual reports (for which
+        THS has no single-quarter data).
 
         Args:
             symbols: List of stock symbols.
@@ -1551,55 +1683,53 @@ class THSDataSource:
             Dict mapping original symbol to dict with keys:
             total_shares, ni_to_parent, equity_to_parent.
             All values are in CNY.
+
+        Example:
+            >>> THSDataSource().get_stock_financials(["600036.SH"], date(2026, 6, 30))
+            {'600036.SH': {'total_shares': 25219845601.0, 'ni_to_parent': 150747000000.0, 'equity_to_parent': 1282355000000.0}}
         """
         # Normalize symbols for the THS API (00941.HK -> 0941.HK)
         symbol_mapping, normalized_symbols = self._normalize_symbols(symbols)
-
-        # Calculate TTM NI for each symbol individually because disclosure
-        # timing may differ across stocks
-        ni_sum = {}
-        for sym in normalized_symbols:
-            ni_sum[sym] = self._get_ttm_net_income(sym, as_of_date, retry=retry)
-
-        # Build parameters for THS_BD
-        # total_shares: query date
-        total_shares_param = as_of_date.strftime("%Y-%m-%d")
-
-        # equity_belong_to_parent: latest report period
-        # 8: latest report period， 1：consolidated report
-        equity_param = "8,1,CNY"
-
-        params = f"{total_shares_param};{equity_param}"
-        indicators = "total_shares;equity_belong_to_parent"
-        symbols_str = ",".join(normalized_symbols)
-
-        ths_result = self._query_basic_data(symbols_str, indicators, params)
-        if ths_result.errorcode != 0:
-            if retry and self._reconnect_if_needed(ths_result.errorcode):
-                return self.get_stock_financials(symbols, as_of_date, retry=False)
-            logger.error(f"Failed to get stock financials: {ths_result.errmsg}")
+        if not normalized_symbols:
             return {}
 
-        try:
-            df = ths_result.data
-            result = {}
-            for _, row in df.iterrows():
-                thscode = row["thscode"]
-                original_symbol = symbol_mapping.get(thscode, thscode)
+        hk_symbols = [s for s in normalized_symbols if self._is_hk_stock(s)]
+        hk_stock_info = self._resolve_hk_stock_info(hk_symbols)
 
-                total_shares = float(row["total_shares"]) if pd.notna(row.get("total_shares")) else 0.0
-                equity_to_parent = float(row["equity_belong_to_parent"]) if pd.notna(row.get("equity_belong_to_parent")) else 0.0
+        # Dual-listed A-shares are queried as well: their disclosure dates
+        # stand in for HK filings that carry none (e.g. Q3 reports).
+        facts = self._fetch_period_facts(
+            self._with_dual_listed_a_shares(normalized_symbols, hk_stock_info),
+            self._report_period_window(as_of_date),
+            retry=retry,
+        )
 
-                result[original_symbol] = {
-                    "total_shares": total_shares,
-                    "ni_to_parent": ni_sum.get(thscode, 0.0),
-                    "equity_to_parent": equity_to_parent,
-                }
-
-            return result
-        except Exception as e:
-            logger.error(f"Failed to parse stock financials: {e}")
+        total_shares = self._fetch_total_shares(
+            normalized_symbols, as_of_date, retry=retry
+        )
+        if total_shares is None:
             return {}
+
+        result = {}
+        for symbol in normalized_symbols:
+            latest = self._latest_published_period(
+                symbol, facts, hk_stock_info, as_of_date
+            )
+            equity = (
+                self._published_fact(
+                    symbol, latest, facts, hk_stock_info, as_of_date, "equity"
+                )
+                if latest is not None
+                else None
+            )
+            result[symbol_mapping[symbol]] = {
+                "total_shares": total_shares.get(symbol, 0.0),
+                "ni_to_parent": self._ttm_net_income(
+                    symbol, facts, hk_stock_info, as_of_date
+                ),
+                "equity_to_parent": equity if equity is not None else 0.0,
+            }
+        return result
 
     def fetch_historical_prices(
         self,

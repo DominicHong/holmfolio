@@ -33,11 +33,18 @@ class TestDividendAfterTaxRealData:
     def test_get_dividend_after_tax_past_year(self, ths_data_source):
         """Test get_dividend_after_tax_past_year with real data.
 
-        Expected values (provided by user):
+        The window is the 4 quarter-end labels ending at the latest report
+        period published by the as-of date, so a report counts as soon as it is
+        out and never before it was public.
+
+        Expected values (provided by user, 03818.HK re-anchored on the
+        disclosure date):
         - 600036.SH -> 2.016
         - 00177.HK -> 0.5003
         - 00941.HK -> 4.743
-        - 03818.HK -> 0.0114
+        - 03818.HK -> 0.0152 (THS labels its reports ~9 months ahead, so the
+          window now covers the interim published 2025-11-26 instead of one
+          published 2024-11-27)
         """
         symbols = ["600036.SH", "00177.HK", "00941.HK", "03818.HK"]
         as_of_date = date(2026, 4, 11)
@@ -48,7 +55,7 @@ class TestDividendAfterTaxRealData:
             "600036.SH": 2.016,
             "00177.HK": 0.5003,
             "00941.HK": 4.743,
-            "03818.HK": 0.0114,
+            "03818.HK": 0.0152,
         }
 
         results = ths_data_source.get_dividend_after_tax_past_year(

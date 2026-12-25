@@ -255,47 +255,85 @@ def test_get_dividend_after_tax_past_year_over_http(monkeypatch):
     monkeypatch.setattr(
         source, "_resolve_hk_stock_info", lambda symbols: {}
     )
-    calls = {"count": 0}
+    dividend_calls = []
 
-    def fake_query(symbol, indicators, params):
-        calls["count"] += 1
-        assert symbol == "600036.SH"
-        assert indicators == "divi_per_share_btax_exspecial"
+    def fake_query(symbols, indicators, params):
+        if indicators == "divi_per_share_btax_exspecial":
+            dividend_calls.append(params)
+            return SimpleNamespace(
+                errorcode=0,
+                errmsg="",
+                data=pd.DataFrame(
+                    {"thscode": [symbols], "divi_per_share_btax_exspecial": [1.5]}
+                ),
+            )
+        # Period facts: only periods up to 20260331 are published.
+        period = params.split(",")[0]
+        published = period <= "20260331"
         return SimpleNamespace(
             errorcode=0,
             errmsg="",
             data=pd.DataFrame(
-                {"thscode": [symbol], "divi_per_share_btax_exspecial": [1.5]}
+                {
+                    "thscode": [symbols],
+                    "ni_attr_to_cs": [1.0 if published else None],
+                    "regular_report_actual_dd": [
+                        "20260429" if published else None
+                    ],
+                    "equity_belong_to_parent": [1.0 if published else None],
+                }
             ),
         )
 
     monkeypatch.setattr(source, "_query_basic_data", fake_query)
 
-    # Past the Q1 disclosure deadline (2026-04-30): no probe call, 4 reads.
     results = source.get_dividend_after_tax_past_year(
         ["600036.SH"], date(2026, 5, 20), hkd_cny_rate=1.0
     )
 
+    # The window ends at the latest published period (20260331).
     assert results == [("600036.SH", 6.0)]
-    assert calls["count"] == 4
+    assert dividend_calls == [
+        "20260331,BB",
+        "20251231,BB",
+        "20250930,BB",
+        "20250630,BB",
+    ]
 
 
 def test_get_stock_financials_over_http(monkeypatch):
     source = _fresh_http_source(monkeypatch)
     monkeypatch.setattr(
-        source, "_get_ttm_net_income", lambda symbol, as_of, retry=True: 150.0
+        source, "_resolve_hk_stock_info", lambda symbols: {}
     )
+    captured = {}
 
     def fake_query(symbols, indicators, params):
-        assert symbols == "600036.SH"
+        if indicators == "total_shares":
+            captured["total_shares_params"] = params
+            return SimpleNamespace(
+                errorcode=0,
+                errmsg="",
+                data=pd.DataFrame(
+                    {"thscode": ["600036.SH"], "total_shares": [25219845601]}
+                ),
+            )
+        # Period facts: only 20260331 is published.
+        period = params.split(",")[0]
+        published = period == "20260331"
         return SimpleNamespace(
             errorcode=0,
             errmsg="",
             data=pd.DataFrame(
                 {
                     "thscode": ["600036.SH"],
-                    "total_shares": [25219845601],
-                    "equity_belong_to_parent": [1.282355e12],
+                    "ni_attr_to_cs": [150.0 if published else None],
+                    "regular_report_actual_dd": [
+                        "20260429" if published else None
+                    ],
+                    "equity_belong_to_parent": [
+                        1.282355e12 if published else None
+                    ],
                 }
             ),
         )
@@ -304,6 +342,7 @@ def test_get_stock_financials_over_http(monkeypatch):
 
     result = source.get_stock_financials(["600036.SH"], date(2026, 6, 30))
 
+    assert captured["total_shares_params"] == "2026-06-30"
     assert result == {
         "600036.SH": {
             "total_shares": 25219845601,

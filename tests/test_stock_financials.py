@@ -2,6 +2,12 @@
 
 This test requires a valid THS (TongHuaShun iFinD) login.
 Run with: python -m pytest tests/test_stock_financials.py -v -s
+
+``as_of_date`` is point-in-time: only report periods whose actual disclosure
+date is on or before it are used, so the expectations below are anchored on the
+latest report that was public on each date (Q1 2026 for the June dates, Q3 2026
+for the November date). Net income and equity always belong to the same report
+period; total shares are read on the query date itself.
 """
 
 import pytest
@@ -57,17 +63,17 @@ class TestStockFinancialsRealData:
     def test_get_stock_financials_20260630(self, ths_data_source):
         """Test get_stock_financials for 2026-06-30.
 
-        Expected values (provided by user, updated after THS data revisions:
-        total_shares 9118020607 -> 9092234841 on 2026-08-05; equity and TTM
-        ni revised after Tencent's H1 2026 report was ingested):
+        On that date the 2026 H1 reports were not public yet (Tencent disclosed
+        on 2026-08-12, CMB on 2026-08-29), so both stocks use 2026Q1:
+
         - 00700.HK:
             total_shares = 9092234841
-            equity_belong_to_parent = 1135853000000.00
-            ni_to_parent = 235508000000.00
+            equity_belong_to_parent = 1127652000000.00 (2026Q1)
+            ni_to_parent = 235114000000.00 (TTM through 2026Q1)
         - 600036.SH:
             total_shares = 25219845601
-            equity_belong_to_parent = 1282355000000.00
-            ni_to_parent = 150747000000.00
+            equity_belong_to_parent = 1282355000000.00 (2026Q1)
+            ni_to_parent = 150747000000.00 (TTM through 2026Q1)
 
         Tolerance: 1,000,000
         """
@@ -77,8 +83,8 @@ class TestStockFinancialsRealData:
         expected = {
             "00700.HK": {
                 "total_shares": 9092234841,
-                "equity_to_parent": 1135853000000.00,
-                "ni_to_parent": 235508000000.00,
+                "equity_to_parent": 1127652000000.00,
+                "ni_to_parent": 235114000000.00,
             },
             "600036.SH": {
                 "total_shares": 25219845601,
@@ -97,9 +103,9 @@ class TestStockFinancialsRealData:
     def test_get_stock_financials_20260522(self, ths_data_source):
         """Test get_stock_financials for 2026-05-22 (within Q2 2026).
 
-        Equity and TTM ni should be the same as 2026-06-30 (equity and TTM ni
-        now include Tencent's H1 2026 report ingested after the original
-        expectations were recorded). Tolerance: 10,000.
+        2026Q1 was already public (Tencent disclosed on 2026-05-13, CMB on
+        2026-04-29), so equity and TTM ni are the same as for 2026-06-30 while
+        the share count is the one on the earlier date. Tolerance: 10,000.
         """
         symbols = ["00700.HK", "600036.SH"]
         as_of_date = date(2026, 5, 22)
@@ -107,8 +113,8 @@ class TestStockFinancialsRealData:
         expected = {
             "00700.HK": {
                 "total_shares": 9118020607,
-                "equity_to_parent": 1135853000000.00,
-                "ni_to_parent": 235508000000.00,
+                "equity_to_parent": 1127652000000.00,
+                "ni_to_parent": 235114000000.00,
             },
             "600036.SH": {
                 "total_shares": 25219845601,
@@ -123,6 +129,46 @@ class TestStockFinancialsRealData:
         )
 
         self._assert_financials(results, as_of_date, expected, tolerance=10_000)
+
+    def test_get_stock_financials_20261130(self, ths_data_source):
+        """Test get_stock_financials for 2026-11-30 (after the Q3 reports).
+
+        2026Q3 was public by then (Tencent disclosed on 2026-11-18, CMB on
+        2026-10-31), so both stocks use it:
+
+        - 00700.HK:
+            total_shares = 9090558139
+            equity_belong_to_parent = 1211581000000.00 (2026Q3)
+            ni_to_parent = 235987000000.00 (TTM through 2026Q3)
+        - 600036.SH:
+            total_shares = 25219845601
+            equity_belong_to_parent = 1381986000000.00 (2026Q3)
+            ni_to_parent = 152885000000.00 (TTM through 2026Q3)
+
+        Tolerance: 1,000,000
+        """
+        symbols = ["00700.HK", "600036.SH"]
+        as_of_date = date(2026, 11, 30)
+
+        expected = {
+            "00700.HK": {
+                "total_shares": 9090558139,
+                "equity_to_parent": 1211581000000.00,
+                "ni_to_parent": 235987000000.00,
+            },
+            "600036.SH": {
+                "total_shares": 25219845601,
+                "equity_to_parent": 1381986000000.00,
+                "ni_to_parent": 152885000000.00,
+            },
+        }
+
+        results = ths_data_source.get_stock_financials(
+            symbols=symbols,
+            as_of_date=as_of_date,
+        )
+
+        self._assert_financials(results, as_of_date, expected, tolerance=1000000)
 
 
 if __name__ == "__main__":
